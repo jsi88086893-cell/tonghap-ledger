@@ -1810,6 +1810,8 @@ document.addEventListener("click",async e=>{
   if(t.id==="gNoCost"){GRID.spec.noCost=!GRID.spec.noCost;refreshGrid();return}
   if(t.id==="btnMobile"||t.id==="btnMobile2"){if(sheetCtx)closeSheet(true);openMobile();return}
   if(t.id==="copyLink"){try{await navigator.clipboard.writeText(APP_URL);toast("링크를 복사했습니다")}catch(err){const r=document.createRange();const n=$("#sbody .num");if(n){r.selectNodeContents(n);const s=getSelection();s.removeAllRanges();s.addRange(r)}toast("링크를 길게 눌러 복사하세요")}return}
+  // 새로고침: 홈 화면 아이콘·바탕화면 앱처럼 브라우저 버튼이 안 보일 때도 최신 장부를 다시 불러온다. 입력 중인 창이 있으면 먼저 묻는다.
+  if(t.id==="btnReload"){if(sheetCtx&&!confirm("입력 중인 내용이 저장되지 않을 수 있습니다. 새로고침할까요?"))return;location.reload();return}
   if(t.id==="btnSearch"){if(sheetCtx)closeSheet(true);openSearch();return}
   if(t.dataset.dup){const c=S.contracts.find(x=>x.id===t.dataset.dup);if(!c)return;closeSheet(true);const o=clean(c);openContract(null,{customerId:o.customerId,customerName:o.customerName,customerPhone:o.customerPhone,store:o.store,staff:o.staff,items:o.items,discount:o.discount});sheetCtx.dirty=true;toast("내용을 복사했습니다. 고친 뒤 저장하세요");return}
   if(t.dataset.rmonth){F.rmonth=t.dataset.rmonth;render();return}
