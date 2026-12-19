@@ -1,0 +1,6 @@
+# Vercel에 올리지 않을 파일 (비밀 정보, 원본 보관본, 개발용 파일)
+.env*
+original/
+supabase/
+node_modules/
+.next/
