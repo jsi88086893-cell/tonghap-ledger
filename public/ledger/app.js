@@ -543,7 +543,7 @@ function openMobile(){
   <div class="group"><div class="gh"><b>처음 한 번만 설정</b></div>
     <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
       <li>휴대폰 브라우저(Safari·Chrome)로 아래 QR 코드나 링크를 엽니다.</li>
-      <li>PC와 <b>같은 이메일·비밀번호</b>로 로그인합니다. 계정이 같아야 같은 장부가 보입니다.</li>
+      <li>PC와 <b>같은 비밀번호</b>로 로그인합니다.</li>
       <li>한 번 로그인하면 다음부터는 바로 열립니다.</li>
     </ol></div>
   <div class="group"><div class="gh"><b>휴대폰 홈 화면에 아이콘 만들기</b></div>
@@ -1599,7 +1599,7 @@ function acctPanel(){const ol='style="margin:0;padding-left:20px;display:flex;fl
     <p class="hint" style="margin:0">지금 로그인한 계정: <b>${esc(S.acctEmail||"-")}</b><br>사장님과 직원이 이 계정 하나를 같이 씁니다. 한 기기에서 적으면 다른 기기에도 바로 보입니다.</p>
     <div class="group"><div class="gh"><b>직원 휴대폰에서 쓰는 방법</b></div><ol ${ol}>
       <li>휴대폰 브라우저(Safari·Chrome)로 <b class="num">${esc(location.host)}</b>를 엽니다.</li>
-      <li>위 이메일과 비밀번호로 <b>로그인</b>합니다.</li>
+      <li>같은 <b>비밀번호</b>로 로그인합니다.</li>
       <li>공유 버튼 → <b>홈 화면에 추가</b>로 아이콘을 만들어 둡니다.</li></ol></div>
     <div class="group"><div class="gh"><b>직원이 그만두면</b></div><ol ${ol}>
       <li><b>비밀번호 바꾸기</b>로 새 비밀번호를 정합니다.</li>
