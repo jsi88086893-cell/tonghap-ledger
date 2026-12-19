@@ -1600,13 +1600,14 @@ async function readVcfFile(file){
 }
 function vcfBody(){
   const rows=VCF.rows,ok=rows.filter(r=>r.parsed).length,old=rows.filter(r=>r.already).length;
-  return`<div class="hint">연락처 ${rows.length}개 중 형식이 맞는 연락처 <b>${ok}개</b>를 찾았습니다${old?` (이미 가져온 ${old}개 제외)`:""}. <b>가져오기</b>와 <b>완납</b> 체크를 확인해 주세요. 완납을 풀면 총금액이 "받을 잔금"으로 잡힙니다.</div>
+  return`<div class="hint">연락처 ${rows.length}개 중 형식이 맞는 연락처 <b>${ok}개</b>를 찾았습니다${old?` (그중 ${old}개는 이미 가져온 연락처)`:""}. <b>가져오기</b>와 <b>완납</b> 체크를 확인해 주세요. 완납을 풀면 총금액이 "받을 잔금"으로 잡힙니다.</div>
   <div class="f" style="max-width:240px"><label for="vcfStore">어느 매장 계약으로 넣을까요?</label><select class="inp" id="vcfStore">${S.settings.stores.map(s=>`<option>${esc(s)}</option>`).join("")}</select></div>
-  <div class="tablewrap"><table class="mini"><thead><tr><th>가져오기</th><th>연락처 이름</th><th>계약월</th><th>지역</th><th class="r">총금액</th><th>전화</th><th>사진</th><th>완납</th></tr></thead><tbody>
+  <div class="tablewrap"><table class="mini"><thead><tr><th>가져오기</th><th>완납</th><th>연락처 이름</th><th>계약월</th><th>지역</th><th class="r">총금액</th><th>전화</th><th>사진</th></tr></thead><tbody>
   ${rows.map((r,i)=>{const can=!!r.parsed&&!r.already;const p=r.parsed;return`<tr class="${r.pick?"picked":""}"${can?"":' style="opacity:.55"'}><td><input type="checkbox" data-vpick="${i}" aria-label="가져오기" ${r.pick?"checked":""} ${can?"":"disabled"}></td>
+   <td><input type="checkbox" data-vpaid="${i}" aria-label="완납" ${r.paid?"checked":""} ${can?"":"disabled"}></td>
    <td style="white-space:normal;min-width:150px">${esc(r.rawName||"(이름 없음)")}${r.already?' <span class="pill">이미 있음</span>':!p?' <span class="pill tag">형식 다름</span>':""}</td>
    <td class="num">${p?`${p.year}.${p.month}`:""}</td><td>${p?esc(p.region):""}</td><td class="r num">${p?won(p.total):""}</td><td class="num">${esc(fmtPhone(r.phone))}</td><td>${r.photo?"있음":"-"}</td>
-   <td><input type="checkbox" data-vpaid="${i}" aria-label="완납" ${r.paid?"checked":""} ${can?"":"disabled"}></td></tr>`}).join("")}
+   </tr>`}).join("")}
   </tbody></table></div><div class="totline"><span id="vcfSum"></span></div>`;
 }
 function updVcfSum(){const el=$("#vcfSum");if(!el)return;const p=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already);
