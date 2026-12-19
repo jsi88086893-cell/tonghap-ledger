@@ -212,7 +212,9 @@ export function createLedgerBridge(supabase: SupabaseClient) {
   // 이 주소는 app/api/blob 가 로그인한 장부 주인에게만 열어 준다.
   const assets = {
     async upload(blob: Blob, opts: { type?: string } = {}) {
-      const type = opts.type || blob.type || "application/octet-stream";
+      let type = opts.type || blob.type || "application/octet-stream";
+      // 웹페이지·스크립트로 열릴 수 있는 종류는 "그냥 파일"로 저장한다 (열면 실행되지 않고 내려받기만 됨)
+      if (/html|xml|svg|javascript|ecmascript/i.test(type)) type = "application/octet-stream";
       if (blob.size > 20 * 1024 * 1024) throw { code: "too_large" };
       const ext = (type.split("/")[1] || "bin").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "bin";
       const id = `${crypto.randomUUID()}.${ext}`;

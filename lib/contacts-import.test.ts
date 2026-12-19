@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildImportRows, customerNameFor, parseContactName, parseVcf } from "./contacts-import";
+import { buildImportRows, customerNameFor, parseContactName, parseVcf, safePhotoType } from "./contacts-import";
 
 // 아이폰이 내보내는 모양을 흉내 낸 연락처 파일 (사진은 짧게 줄임, 긴 줄은 다음 줄에 공백으로 이어짐)
 const SAMPLE = [
@@ -66,5 +66,26 @@ describe("연락처 파일 읽기와 옮기기 목록", () => {
     expect(rows[0].pick).toBe(false);
     expect(rows[0].existingCustomerId).toBe("c1");
     expect(rows[1].already).toBe(false);
+  });
+
+  it("이름 칸을 조금 고쳐도 같은 계약으로 본다 (계약이 두 번 생기지 않게)", () => {
+    const first = buildImportRows(cards, { customers: [], contracts: [] });
+    const edited = cards.map((c, i) => (i === 0 ? { ...c, name: c.name.replace(/\s+/, "  ") + " " } : c));
+    const rows = buildImportRows(edited, { customers: [], contracts: [{ id: "k1", importKey: first[0].key }] });
+    expect(rows[0].already).toBe(true);
+  });
+
+  it("사진을 못 올린 계약은 사진만 다시 올릴 수 있게 알려 준다", () => {
+    const first = buildImportRows(cards, { customers: [], contracts: [] });
+    const withPhoto = cards.map((c, i) => (i === 0 ? { ...c, photo: { base64: "AA==", type: "image/jpeg" } } : c));
+    const rows = buildImportRows(withPhoto, { customers: [], contracts: [{ id: "k1", importKey: first[0].key, attachments: [] }] });
+    expect(rows[0].photoFixContractId).toBe("k1");
+  });
+});
+
+describe("사진 종류", () => {
+  it("사진이 아닌 종류는 jpeg로 바꾼다", () => {
+    expect(safePhotoType("text/html")).toBe("image/jpeg");
+    expect(safePhotoType("image/PNG")).toBe("image/png");
   });
 });

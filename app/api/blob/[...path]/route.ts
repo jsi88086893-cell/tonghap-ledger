@@ -14,7 +14,14 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ path: stri
     {
       cookies: {
         getAll: () => store.getAll(),
-        setAll: () => {},
+        // 로그인 출입증이 만료되어 새로 받았으면 쿠키에 저장한다 (첨부 열기 실패·뜻밖의 로그아웃을 막으려고)
+        setAll: (list) => {
+          try {
+            list.forEach(({ name, value, options }) => store.set(name, value, options));
+          } catch {
+            // 쿠키를 못 쓰는 경우에도 첨부 열기는 계속한다
+          }
+        },
       },
     },
   );

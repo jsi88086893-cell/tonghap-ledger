@@ -1701,6 +1701,7 @@ async function readVcfFile(file){
   const cards=T.parseVcf(text);
   if(!cards.length){toast("연락처 파일(.vcf)이 아닙니다");return}
   VCF.rows=T.buildImportRows(cards,{customers:S.customers,contracts:S.contracts});
+  VCF.rows.forEach(r=>{if(r.photoFixContractId)r.pick=true}); // 사진이 빠진 계약은 처음부터 체크
   openSheet("휴대폰 연락처 가져오기",vcfBody(),{onSave:importVcf,saveLabel:"가져오기"});updVcfSum();
 }
 function vcfBody(){
@@ -1708,20 +1709,26 @@ function vcfBody(){
   return`<div class="hint">연락처 ${rows.length}개 중 형식이 맞는 연락처 <b>${ok}개</b>를 찾았습니다${old?` (그중 ${old}개는 이미 가져온 연락처)`:""}. <b>가져오기</b>와 <b>완납</b> 체크를 확인해 주세요. 완납을 풀면 총금액이 "받을 잔금"으로 잡힙니다.</div>
   <div class="f" style="max-width:240px"><label for="vcfStore">어느 매장 계약으로 넣을까요?</label><select class="inp" id="vcfStore">${S.settings.stores.map(s=>`<option>${esc(s)}</option>`).join("")}</select></div>
   <div class="tablewrap"><table class="mini"><thead><tr><th>가져오기</th><th>완납</th><th>연락처 이름</th><th>계약월</th><th>지역</th><th class="r">총금액</th><th>전화</th><th>사진</th></tr></thead><tbody>
-  ${rows.map((r,i)=>{const can=!!r.parsed&&!r.already;const p=r.parsed;return`<tr class="${r.pick?"picked":""}"${can?"":' style="opacity:.55"'}><td><input type="checkbox" data-vpick="${i}" aria-label="가져오기" ${r.pick?"checked":""} ${can?"":"disabled"}></td>
+  ${rows.map((r,i)=>{const can=!!r.parsed&&!r.already,fix=!!r.photoFixContractId;const p=r.parsed;return`<tr class="${r.pick?"picked":""}"${can||fix?"":' style="opacity:.55"'}><td><input type="checkbox" data-vpick="${i}" aria-label="가져오기" ${r.pick?"checked":""} ${can||fix?"":"disabled"}></td>
    <td><input type="checkbox" data-vpaid="${i}" aria-label="완납" ${r.paid?"checked":""} ${can?"":"disabled"}></td>
-   <td style="white-space:normal;min-width:150px">${esc(r.rawName||"(이름 없음)")}${r.already?' <span class="pill">이미 있음</span>':!p?' <span class="pill tag">형식 다름</span>':""}</td>
+   <td style="white-space:normal;min-width:150px">${esc(r.rawName||"(이름 없음)")}${fix?' <span class="pill warn">사진만 다시 올리기</span>':r.already?' <span class="pill">이미 있음</span>':!p?' <span class="pill tag">형식 다름</span>':""}</td>
    <td class="num">${p?`${p.year}.${p.month}`:""}</td><td>${p?esc(p.region):""}</td><td class="r num">${p?won(p.total):""}</td><td class="num">${esc(fmtPhone(r.phone))}</td><td>${r.photo?"있음":"-"}</td>
    </tr>`}).join("")}
   </tbody></table></div><div class="totline"><span id="vcfSum"></span></div>`;
 }
-function updVcfSum(){const el=$("#vcfSum");if(!el)return;const p=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already);
-  const unpaid=p.filter(r=>!r.paid);el.innerHTML=`가져올 연락처 <b>${p.length}</b>개 · 사진 ${p.filter(r=>r.photo).length}장 · 잔금 남음 ${unpaid.length}건 (${won(unpaid.reduce((a,r)=>a+r.parsed.total,0))}원)`}
+function updVcfSum(){const el=$("#vcfSum");if(!el)return;const p=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already),fx=VCF.rows.filter(r=>r.pick&&r.photoFixContractId);
+  const unpaid=p.filter(r=>!r.paid);el.innerHTML=`가져올 연락처 <b>${p.length}</b>개 · 사진 ${p.filter(r=>r.photo).length}장 · 잔금 남음 ${unpaid.length}건 (${won(unpaid.reduce((a,r)=>a+r.parsed.total,0))}원)${fx.length?` · 사진만 다시 올리기 ${fx.length}건`:""}`}
 async function importVcf(){
   const T=window.ledgerTools,store=fv("vcfStore")||S.settings.stores[0];
-  const rows=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already);
-  if(!rows.length){toast("가져올 연락처를 골라 주세요");return false}
-  let n=0,ph=0,fail=0;
+  const rows=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already),fixes=VCF.rows.filter(r=>r.pick&&r.photoFixContractId);
+  if(!rows.length&&!fixes.length){toast("가져올 연락처를 골라 주세요");return false}
+  let n=0,ph=0,fail=0,phFail=0,fixed=0;
+  // 계약서 사진 올리기 (한 번 실패하면 한 번 더 해 본다)
+  const upPhoto=async r=>{for(let t=0;t<2;t++){try{const u=await assets.upload(T.base64ToBlob(r.photo.base64,r.photo.type),{type:r.photo.type});return{id:u.id,url:u.url,name:"계약서 사진."+(r.photo.type.split("/")[1]||"jpg"),type:u.contentType,size:u.sizeBytes}}catch(e){}}return null};
+  // 이미 가져왔지만 사진이 빠진 계약: 사진만 붙인다
+  for(const r of fixes){const c=S.contracts.find(x=>x.id===r.photoFixContractId);if(!c||!assets){phFail++;continue}
+    const a=await upPhoto(r);if(!a){phFail++;continue}
+    try{const o=clean(c);o.attachments=[...(o.attachments||[]),a];o.memo=String(o.memo||"").replace(" (계약서 사진을 못 올림)","");await save("contracts",o);r.photoFixContractId=undefined;fixed++}catch(e){phFail++}}
   for(const r of rows){
     try{
       toast(`가져오는 중… ${n+fail+1} / ${rows.length}`);
@@ -1731,18 +1738,24 @@ async function importVcf(){
       const cust=found?clean(found):{name:T.customerNameFor(r),phone:fmtPhone(r.phone),address:p.region,source:"휴대폰 연락처",memo:"연락처 이름: "+r.rawName};
       if(!cust.address)cust.address=p.region;
       const saved=await save("customers",cust);
-      const atts=[];
-      if(r.photo&&assets){try{const u=await assets.upload(T.base64ToBlob(r.photo.base64,r.photo.type),{type:r.photo.type});atts.push({id:u.id,url:u.url,name:"계약서 사진."+(r.photo.type.split("/")[1]||"jpg"),type:u.contentType,size:u.sizeBytes});ph++}catch(e){}}
+      const atts=[];let photoLost=false;
+      if(r.photo&&assets){const a=await upPhoto(r);if(a){atts.push(a);ph++}else{phFail++;photoLost=true}}
       const o={date,store,status:r.paid?"배송완료":"계약",deliveryStatus:r.paid?"완료":"미정",
         customerId:saved.id,customerName:saved.name,customerPhone:saved.phone,
         items:[{brand:"기타",name:"연락처에서 가져온 계약",qty:1,price:p.total,cost:0}],discount:0,deliveryFee:0,deliveryCost:0,
         payments:r.paid?[{kind:"잔금",amount:p.total,date,method:"",planned:false,memo:"연락처에서 가져올 때 완납 처리"}]:[],
-        deliveryAddress:p.region,attachments:atts,memo:"휴대폰 연락처에서 가져옴: "+r.rawName,importKey:r.key};
+        deliveryAddress:p.region,attachments:atts,memo:"휴대폰 연락처에서 가져옴: "+r.rawName+(photoLost?" (계약서 사진을 못 올림)":""),importKey:r.key};
       o.no=nextContractNo(date);
-      await save("contracts",o);r.already=true;n++;
+      try{await save("contracts",o)}
+      catch(e){
+        // 계약을 못 넣었으면, 이번에 새로 만든 고객도 지운다 (계약 없는 고객만 남지 않게)
+        if(!found){try{await removeDoc("customers",saved.id)}catch(e2){}}
+        throw e;
+      }
+      r.already=true;if(photoLost)r.photoFixContractId=o.id;n++;
     }catch(e){fail++}
   }
-  toast(`${n}건을 가져왔습니다${ph?` (사진 ${ph}장)`:""}${fail?` · ${fail}건 실패`:""}`);
+  toast(`${n}건을 가져왔습니다${ph?` (사진 ${ph}장)`:""}${fixed?` · 사진 ${fixed}장 다시 올림`:""}${fail?` · ${fail}건 실패`:""}${phFail?` · 사진 ${phFail}장 못 올림 — 같은 파일을 다시 올리면 사진만 다시 올릴 수 있습니다`:""}`);
 }
 
 /* ================= 내보내기/백업 ================= */

@@ -20,6 +20,14 @@ export const UNPAID_MONTHS = ["2025-12"];
 
 // ---------- 1) 연락처 파일 읽기 ----------
 
+// 사진으로 받아 주는 파일 종류. 이 밖의 종류가 적혀 있으면 jpeg로 저장한다
+// (연락처 파일에 적힌 종류를 그대로 믿으면, 사진이 아닌 웹페이지 같은 파일이 들어올 수 있어서)
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"];
+export function safePhotoType(t: string) {
+  const v = String(t || "").toLowerCase().replace("image/jpg", "image/jpeg");
+  return PHOTO_TYPES.includes(v) ? v : "image/jpeg";
+}
+
 // vCard 글자 되돌리기: \n → 줄바꿈, \, \; \\ → 그대로
 function unescapeValue(v: string) {
   return v.replace(/\\([nN,;\\])/g, (_m, c: string) => (c === "n" || c === "N" ? "\n" : c));
@@ -65,10 +73,10 @@ export function parseVcf(text: string): VCard[] {
     } else if (k === "NOTE") cur.note = unescapeValue(value);
     else if (k === "PHOTO") {
       const dataUri = value.match(/^data:([^;,]+);base64,(.*)$/i);
-      if (dataUri) cur.photo = { type: dataUri[1], base64: dataUri[2] };
+      if (dataUri) cur.photo = { type: safePhotoType(dataUri[1]), base64: dataUri[2] };
       else if (/ENCODING=(B|BASE64)/.test(p)) {
         const t = (p.match(/TYPE=([A-Z]+)/) || [])[1] || "JPEG";
-        cur.photo = { type: "image/" + t.toLowerCase(), base64: value.replace(/\s/g, "") };
+        cur.photo = { type: safePhotoType("image/" + t.toLowerCase()), base64: value.replace(/\s/g, "") };
       }
     }
   }
@@ -104,7 +112,7 @@ export function normalizePhone(s: string) {
 // ---------- 3) 옮기기 목록 만들기 ----------
 
 export type ImportRow = {
-  key: string; // 같은 연락처인지 알아보는 표시 (전화번호 + 원래 이름)
+  key: string; // 같은 계약인지 알아보는 표시 (전화번호 + 계약월 + 총금액. 이름 칸 띄어쓰기·지역 표기를 고쳐도 같게 본다)
   rawName: string;
   phone: string; // 숫자만
   parsed: ParsedName | null;
@@ -113,21 +121,24 @@ export type ImportRow = {
   paid: boolean; // 완납인지
   already: boolean; // 이미 옮겨 온 연락처
   existingCustomerId?: string; // 같은 전화번호의 고객이 이미 있으면 그 고객
+  photoFixContractId?: string; // 이미 가져왔지만 계약서 사진이 빠진 계약 (사진만 다시 올릴 수 있음)
 };
 
 type Existing = {
   customers: { id: string; phone?: string }[];
-  contracts: { importKey?: string }[];
+  contracts: { id?: string; importKey?: string; attachments?: unknown[] }[];
 };
 
 export function buildImportRows(cards: VCard[], existing: Existing): ImportRow[] {
-  const doneKeys = new Set(existing.contracts.map((c) => c.importKey).filter(Boolean));
+  const byKey = new Map(existing.contracts.filter((c) => c.importKey).map((c) => [c.importKey!, c]));
   const seen = new Set<string>();
   return cards.map((c) => {
     const phone = normalizePhone(c.phones[0] || "");
     const parsed = parseContactName(c.name);
-    const key = `vcf:${phone}:${c.name.replace(/\s+/g, " ").trim()}`;
-    const already = doneKeys.has(key) || seen.has(key);
+    const oldKey = `vcf:${phone}:${c.name.replace(/\s+/g, " ").trim()}`; // 예전 방식 (이름 전체)
+    const key = parsed && phone ? `vcf:${phone}:${parsed.year}-${parsed.month}:${parsed.total}` : oldKey;
+    const done = byKey.get(key) || byKey.get(oldKey);
+    const already = !!done || seen.has(key);
     seen.add(key);
     const ym = parsed ? `${parsed.year}-${String(parsed.month).padStart(2, "0")}` : "";
     const cust = phone ? existing.customers.find((x) => normalizePhone(x.phone || "") === phone) : undefined;
@@ -141,6 +152,8 @@ export function buildImportRows(cards: VCard[], existing: Existing): ImportRow[]
       paid: !!parsed && !UNPAID_MONTHS.includes(ym),
       already,
       existingCustomerId: cust?.id,
+      photoFixContractId:
+        done && c.photo && !(done.attachments && done.attachments.length) ? done.id : undefined,
     };
   });
 }
