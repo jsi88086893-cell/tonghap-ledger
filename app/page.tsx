@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase-browser";
+import { isSessionGone } from "@/lib/account";
 import LoginForm from "./login-form";
 import LedgerView from "./ledger-view";
 
@@ -13,8 +14,32 @@ export default function Home() {
   useEffect(() => {
     const supabase = getSupabase();
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      // 로그아웃하면 화면을 새로 불러 장부 코드를 깨끗이 내린다 (다시 로그인할 때 두 번 실행되지 않게)
+      if (event === "SIGNED_OUT") {
+        window.location.reload();
+        return;
+      }
+      setSession(s);
+    });
+
+    // 다른 기기에서 "모든 기기 로그아웃"을 누르면, 이 기기도 앱을 다시 볼 때(화면 켜기·5분마다) 로그인 화면으로 보낸다.
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) return;
+      const { error } = await supabase.auth.getUser();
+      if (isSessionGone(error)) await supabase.auth.signOut({ scope: "local" });
+    };
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    const timer = setInterval(check, 5 * 60 * 1000);
+    return () => {
+      sub.subscription.unsubscribe();
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+      clearInterval(timer);
+    };
   }, []);
 
   if (session === undefined) {

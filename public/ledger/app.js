@@ -22,7 +22,7 @@ const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 const COLS=["contracts","customers","vendors","ledger"];
 const DEFAULT_SETTINGS={id:"settings",shop:"청원가구마을",stores:["109호","110호"],brands:["삼익가구","홍대홈루가레스","아진인테리어가구"],methods:["현금","계좌이체","카드","할부/기타"],vendorKinds:["제조사/본사","대리점","배송/설치","자재","기타"],expenseKinds:["임대료","관리비","인건비","광고","운반비","소모품","기타"]};
 const S={contracts:[],customers:[],vendors:[],ledger:[],settings:{...DEFAULT_SETTINGS},mode:"loading",canWrite:true,loaded:{}};
-let db=null,assets=null,downloads=null,desktopCap=null;
+let db=null,assets=null,downloads=null,desktopCap=null,acct=null;
 const SEL={on:false,col:"",ids:new Set()},VIS={ids:[]};
 
 function withTimeout(p,ms){return Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))])}
@@ -42,6 +42,7 @@ async function initStore(){
     });
     db.doc("meta/settings").onSnapshot(s=>{if(s.exists)S.settings={...DEFAULT_SETTINGS,...s.data()};scheduleRender()},()=>{});
     useCap("assets").then(a=>{assets=a});
+    useCap("account").then(async a=>{acct=a;if(a){try{S.acctEmail=await a.email()}catch(e){}scheduleRender()}});
     useCap("user").then(async u=>{if(u&&u.can){try{const w=await u.can("data.write");if(w===false){S.canWrite=false;scheduleRender()}}catch(e){}}});
   }else{
     S.mode="local";
@@ -1200,6 +1201,7 @@ function viewSetup(){
      ${S.canWrite?`<div><button class="btn pri" id="saveSetup">설정 저장</button></div>`:""}
    </div>
    <div class="sec" style="gap:14px">
+     ${acct?acctPanel():""}
      ${S.canWrite?`<div class="panel sec" style="gap:10px">
        <h2>휴대폰 연락처 가져오기</h2>
        <p class="hint" style="margin:0">아이폰 연락처를 파일(.vcf)로 내보내 올리면, 이름이 <b>25.1 청원구 3,500,000</b>처럼 적힌 연락처를 고객·계약으로 옮깁니다. 프로필 사진은 계약서 사진으로 첨부됩니다. 같은 연락처는 두 번 들어가지 않습니다.</p>
@@ -1582,6 +1584,33 @@ function openCustomer(id,preset={}){
     onDelete:id?async()=>{if(cs.length){toast("계약이 있는 고객은 계약을 먼저 지워야 합니다");return false}const b=clean(S.customers.find(x=>x.id===id));await removeDoc("customers",id);toastUndo("고객을 삭제했습니다",async()=>{await save("customers",b);toast("되살렸습니다")})}:null});
 }
 
+/* ================= 계정 · 같이 쓰기 ================= */
+// 사장님과 직원이 계정 하나를 같이 쓴다. 비밀번호 규칙은 lib/account.ts, 실제 처리는 lib/ledger-bridge.ts(account)에 있다.
+function acctPanel(){const ol='style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px"';
+  return`<div class="panel sec" style="gap:10px">
+    <h2>계정 · 같이 쓰기</h2>
+    <p class="hint" style="margin:0">지금 로그인한 계정: <b>${esc(S.acctEmail||"-")}</b><br>사장님과 직원이 이 계정 하나를 같이 씁니다. 한 기기에서 적으면 다른 기기에도 바로 보입니다.</p>
+    <div class="group"><div class="gh"><b>직원 휴대폰에서 쓰는 방법</b></div><ol ${ol}>
+      <li>휴대폰 브라우저(Safari·Chrome)로 <b class="num">${esc(location.host)}</b>를 엽니다.</li>
+      <li>위 이메일과 비밀번호로 <b>로그인</b>합니다.</li>
+      <li>공유 버튼 → <b>홈 화면에 추가</b>로 아이콘을 만들어 둡니다.</li></ol></div>
+    <div class="group"><div class="gh"><b>직원이 그만두면</b></div><ol ${ol}>
+      <li><b>비밀번호 바꾸기</b>로 새 비밀번호를 정합니다.</li>
+      <li><b>모든 기기 로그아웃</b>을 누릅니다. 이 기기도 같이 로그아웃됩니다.</li>
+      <li>계속 쓸 기기에서만 새 비밀번호로 다시 로그인합니다. 다른 기기는 앱을 다시 열 때 로그인 화면이 뜹니다.</li></ol>
+      <div class="row"><button class="btn pri" id="pwChange">비밀번호 바꾸기</button><button class="btn danger" id="logoutAll">모든 기기 로그아웃</button><button class="btn" id="logoutMe">이 기기만 로그아웃</button></div></div>
+  </div>`}
+function openPwChange(){openSheet("비밀번호 바꾸기",`<p class="hint" style="margin:0">새 비밀번호는 8자 이상, 숫자만 쓰지 말고 글자를 섞어 주세요. 바꾼 뒤에는 이 기기는 그대로 쓰고, 다른 기기는 <b>모든 기기 로그아웃</b>을 눌러야 막힙니다.</p>
+  <div class="f"><label for="pw1">새 비밀번호</label><input class="inp" type="password" id="pw1" autocomplete="new-password"></div>
+  <div class="f"><label for="pw2">새 비밀번호 한 번 더</label><input class="inp" type="password" id="pw2" autocomplete="new-password"></div>
+  <div class="banner" id="pwMsg" hidden></div>`,{saveLabel:"바꾸기",onSave:async()=>{const m=$("#pwMsg");
+    const err=await acct.changePassword($("#pw1").value,$("#pw2").value);
+    if(err){m.hidden=false;m.textContent=err;return false}
+    toast("비밀번호를 바꿨습니다. 직원이 그만둔 경우 '모든 기기 로그아웃'도 눌러 주세요")}})}
+async function logoutAll(t){
+  if(!t.classList.contains("armed")){t.classList.add("armed");t.dataset.orig=t.textContent;t.textContent="한 번 더 누르면 모든 기기 로그아웃";clearTimeout(logoutAll.tm);logoutAll.tm=setTimeout(()=>{t.classList.remove("armed");t.textContent=t.dataset.orig},4000);return}
+  t.disabled=true;toast("모든 기기에서 로그아웃합니다…");await acct.signOut(true)}
+
 /* ================= 홈 맨 위: 오늘 할 일 → 받을 돈 → 줄 돈 ================= */
 // 숫자 계산 규칙은 lib/home-summary.ts (window.ledgerTools)에 있다. 합계는 항상 아래 목록을 더한 값이다.
 function homeTop(){const T=window.ledgerTools;if(!T)return"";const t=today(),balOf=c=>calc(c).balance;
@@ -1739,6 +1768,9 @@ document.addEventListener("click",async e=>{
   if(t.dataset.act==="back"){requestClose(false);return}
   if(t.dataset.pickcust){pickCust(t.dataset.pickcust);return}
   if(t.dataset.quick){quickAct(t.dataset.quick);return}
+  if(t.id==="pwChange"&&acct){openPwChange();return}
+  if(t.id==="logoutAll"&&acct){logoutAll(t);return}
+  if(t.id==="logoutMe"&&acct){t.disabled=true;await acct.signOut(false);return}
   if(t.dataset.qpay){const id=t.dataset.qpay;closeSheet(true);openPay(id);return}
   if(t.dataset.qdeliv){t.disabled=true;await quickDelivered(t.dataset.qdeliv);return}
   if(t.dataset.act==="closeall"){requestClose(true);return}

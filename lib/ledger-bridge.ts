@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { checkNewPassword } from "./account";
 
 // 원래 Claude 앱의 장부 코드(public/ledger/app.js)는 window.claude.use("db") 같은 Claude 전용 기능으로 저장했다.
 // 장부 코드를 거의 그대로 쓰기 위해, 같은 모양의 기능을 Supabase로 만들어 window.claude에 붙여 준다.
@@ -6,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 //  - assets: 첨부 사진·서류 (Supabase 비공개 보관함 attachments)
 //  - downloads: 백업·엑셀 파일 내려받기
 //  - user: 쓰기 권한 (장부 주인이므로 항상 가능)
+//  - account: 비밀번호 바꾸기, 로그아웃 (같이 쓰는 계정 관리)
 
 type Data = Record<string, unknown>;
 type DocSnap = { id: string; exists: boolean; data: () => Data };
@@ -157,7 +159,29 @@ export function createLedgerBridge(supabase: SupabaseClient) {
 
   const user = { can: async () => true };
 
-  const caps: Record<string, unknown> = { db, assets, downloads, user };
+  // 계정: 같이 쓰는 계정의 이메일 보기, 비밀번호 바꾸기, 로그아웃
+  const account = {
+    async email() {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.user.email || "";
+    },
+    async changePassword(pw: string, again: string) {
+      const problem = checkNewPassword(pw, again);
+      if (problem) return problem;
+      const { error } = await supabase.auth.updateUser({ password: pw });
+      if (!error) return null;
+      if (/different from the old/i.test(error.message)) return "지금 비밀번호와 다른 비밀번호로 정해 주세요.";
+      if (/weak|at least/i.test(error.message)) return "더 길고 어려운 비밀번호로 정해 주세요.";
+      return "비밀번호를 바꾸지 못했습니다: " + error.message;
+    },
+    // scope "global": 이 기기를 포함해 이 계정으로 로그인한 모든 기기
+    async signOut(all: boolean) {
+      const { error } = await supabase.auth.signOut({ scope: all ? "global" : "local" });
+      if (error) await supabase.auth.signOut({ scope: "local" });
+    },
+  };
+
+  const caps: Record<string, unknown> = { db, assets, downloads, user, account };
   return {
     use: async (name: string) => caps[name] ?? null,
   };
