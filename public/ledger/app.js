@@ -1321,14 +1321,15 @@ function openContract(id,preset={}){
   const st=S.settings;
   const body=`<div class="paybar" id="cBar" data-jumppay="1" title="눌러서 결제 칸으로 이동"></div>
   <div class="group"><div class="gh"><b>1. 고객 · 계약</b>${c.no?`<span class="pill">${esc(c.no)}</span>`:""}</div><div class="fgrid">
-    <div class="f"><label for="cName">고객명</label><input class="inp" id="cName" list="custList" value="${esc(cu.name||c.customerName||"")}" autocomplete="off"></div>
+    <div class="f"><label for="cName">고객명</label><input class="inp" id="cName" placeholder="이름 또는 전화번호 2글자" value="${esc(cu.name||c.customerName||"")}" autocomplete="off"></div>
     <div class="f"><label for="cPhone">연락처</label><input class="inp num" id="cPhone" inputmode="tel" value="${esc(fmtPhone(cu.phone||c.customerPhone||""))}"></div>
+    <div class="f w4 sres" id="custSug" hidden></div>
     <div class="f w2"><label for="cAddr">주소</label><input class="inp" id="cAddr" value="${esc(cu.address||"")}"></div>
     <div class="f"><label for="cDate">계약일</label><input class="inp" type="date" id="cDate" value="${esc(c.date||"")}"></div>
     <div class="f"><label for="cStore">매장</label><select class="inp" id="cStore">${opts(st.stores,c.store)}</select></div>
     <div class="f"><label for="cStaff">담당</label><input class="inp" id="cStaff" value="${esc(c.staff||"")}"></div>
     <div class="f"><label for="cStatus">상태</label><select class="inp" id="cStatus">${opts(["계약","배송완료","취소"],c.status||"계약")}</select></div>
-  </div><datalist id="custList">${S.customers.map(x=>`<option value="${esc(x.name)}">${esc(fmtPhone(x.phone))}</option>`).join("")}</datalist></div>
+  </div></div>
   <div class="group"><div class="gh"><b>2. 품목</b><button class="btn sm pri" data-addline="item">+ 품목 추가</button></div><div class="lines" id="itemLines">${(c.items&&c.items.length?c.items:[{}]).map(itemRow).join("")}</div>
     <div class="fgrid">
       <div class="f"><label for="cDisc">할인 · 에누리</label><input class="inp num" id="cDisc" inputmode="numeric" data-money value="${c.discount?won(c.discount):""}" placeholder="0"></div>
@@ -1587,6 +1588,21 @@ function openCustomer(id,preset={}){
     onDelete:id?async()=>{if(cs.length){toast("계약이 있는 고객은 계약을 먼저 지워야 합니다");return false}const b=clean(S.customers.find(x=>x.id===id));await removeDoc("customers",id);toastUndo("고객을 삭제했습니다",async()=>{await save("customers",b);toast("되살렸습니다")})}:null});
 }
 
+/* ================= 자동 채우기 ================= */
+// 찾기·가격 규칙은 lib/autofill.ts (window.ledgerTools)에 있다.
+function showCustSug(q){const box=$("#custSug");if(!box)return;const T=window.ledgerTools;const list=T?T.findCustomers(S.customers,q):[];
+  if(!list.length){box.hidden=true;box.innerHTML="";return}
+  box.hidden=false;box.innerHTML=`<h4>기존 고객 (누르면 채워집니다)</h4>`+list.map(x=>`<button type="button" class="card" data-pickcust="${esc(x.id)}" style="padding:8px 12px"><div class="t"><b>${esc(x.name||"이름 없음")}</b><span class="m num">${esc(fmtPhone(x.phone))}</span>${x.address?`<span class="m">${esc(x.address)}</span>`:""}</div></button>`).join("")}
+function pickCust(id){const m=S.customers.find(x=>x.id===id);if(!m)return;
+  $("#cName").value=m.name||"";$("#cPhone").value=fmtPhone(m.phone);if(m.address)$("#cAddr").value=m.address;
+  const box=$("#custSug");if(box){box.hidden=true;box.innerHTML=""}if(sheetCtx)sheetCtx.dirty=true;toast(`${m.name||"고객"}님 정보를 채웠습니다`)}
+function fillItemPrice(row){const T=window.ledgerTools;if(!T||!row)return;const g=k=>row.querySelector("[data-k="+k+"]");
+  const nm=g("name").value.trim();if(!nm)return;const pr=g("price"),co=g("cost");if(num(pr.value)&&num(co.value))return;
+  const r=T.lastItemPrice(S.contracts,S.settings.prices,g("brand").value,nm);if(!r)return;
+  const br=g("brand");if(r.brand&&br.value!==r.brand&&[...br.options].some(o=>o.value===r.brand))br.value=r.brand;
+  const got=[];if(!num(pr.value)&&r.price){pr.value=won(r.price);got.push("판매가 "+won(r.price))}if(!num(co.value)&&r.cost){co.value=won(r.cost);got.push("원가 "+won(r.cost))}
+  if(got.length){updateContractSum();if(sheetCtx)sheetCtx.dirty=true;toast(`지난번 값으로 채웠습니다: ${got.join(" · ")}`)}}
+
 /* ================= 휴대폰 연락처 가져오기 ================= */
 // 연락처 파일 읽기·이름 칸 나누기 규칙은 lib/contacts-import.ts (window.ledgerTools)에 있다.
 const VCF={rows:[]};
@@ -1664,6 +1680,7 @@ document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-drill],button,a,label,tr[data-open],tr[data-stock],tr[data-pkey],tr[data-rmonth],tr[data-mgm],tr[data-setday],[data-day],[data-go]");if(!t)return;
   if(t.dataset.drill){let spec;try{spec=JSON.parse(t.dataset.drill)}catch(err){return}const st=curStack();closeSheet(true);openDrill(spec,st);return}
   if(t.dataset.act==="back"){requestClose(false);return}
+  if(t.dataset.pickcust){pickCust(t.dataset.pickcust);return}
   if(t.dataset.act==="closeall"){requestClose(true);return}
   if(t.dataset.act==="keep"){const f=$("#sheetRoot footer");if(f&&f.dataset.orig!=null){f.innerHTML=f.dataset.orig;delete f.dataset.orig;delete f.dataset.confirm}return}
   if(t.dataset.act==="discard"){closeSheet(t.dataset.all?true:undefined);return}
@@ -1778,9 +1795,10 @@ document.addEventListener("input",e=>{const t=e.target;
     if(sheetCtx)sheetCtx.dirty=Object.keys(GRID.edits).length>0;return}
   if(sheetCtx&&t.closest("#sbody")&&!/^(gM|gStore|gBrand)$/.test(t.id))sheetCtx.dirty=true;
   if(t.id==="fQ"){F.q=t.value;render()}if(t.id==="fVq"){F.vq=t.value;render()}if(t.id==="fMq"){F.mq=t.value;render()}if(t.id==="fSq"){F.sq=t.value;render()}if(t.id==="fCq"){F.cq=t.value;render()}
-  if(t.id==="cName"){const m=S.customers.find(x=>x.name===t.value);if(m&&!fv("cPhone")){$("#cPhone").value=fmtPhone(m.phone);if(!fv("cAddr"))$("#cAddr").value=m.address||""}}
+  if(t.id==="cName"||(t.id==="cPhone"&&t.value.replace(/\D/g,"").length<10))showCustSug(t.value);
 });
 document.addEventListener("change",e=>{const t=e.target;
+  if(t.dataset&&t.dataset.k==="name"&&t.closest("#itemLines"))fillItemPrice(t.closest(".line"));
   if(t.id==="lVat")updLedgerItems();
   if(t.id==="xoB")stockOutInfo();
   if(t.dataset&&t.dataset.k==="dest"){const c=t.closest(".line").querySelector(".icust");if(c)c.hidden=t.value!=="고객"}
