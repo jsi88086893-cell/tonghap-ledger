@@ -248,6 +248,13 @@ function deliveryCard(c,selectable){const k=calc(c),cu=custOf(c)||{};const done=
       <span class="row">${S.canWrite&&k.balance>0?`<button class="btn sm" data-act="pay" data-id="${esc(c.id)}">수금</button>`:""}${S.canWrite&&!done?`<button class="btn sm pri" data-act="delivered" data-id="${esc(c.id)}">배송완료</button>`:""}<button class="btn sm" data-open="contract" data-id="${esc(c.id)}">수정</button></span></div></div>`}
 
 /* ================= 화면: 계약 ================= */
+// 계약 목록이 비었을 때: 기간 때문에 안 보이는 계약이 있으면 몇 건인지 알려 주고 "전체 기간 보기"를 띄운다
+// (다른 달에 계약이 있는데 "첫 계약을 등록하세요"가 떠서 장부가 사라진 것처럼 보이지 않게)
+function emptyContracts(){
+  const others=F.month?S.contracts.filter(c=>ym(c.date)!==F.month).length:0;
+  if(others)return`<div class="empty">${+F.month.slice(5)}월에는 조건에 맞는 계약이 없습니다.<br>다른 달에 계약 <b>${others}건</b>이 있습니다.<div style="margin-top:10px"><button class="btn pri" data-allmonths="1">전체 기간 보기</button></div></div>`;
+  return`<div class="empty">조건에 맞는 계약이 없습니다.${S.canWrite&&!S.contracts.length?" 오른쪽 아래 <b>새 계약</b>으로 첫 계약을 등록하세요.":""}</div>`;
+}
 function viewContracts(){
   const q=F.q.trim().toLowerCase();
   let list=S.contracts.filter(c=>{
@@ -276,7 +283,7 @@ function viewContracts(){
       <div${dr({k:"items",m:F.month,store:F.store,brand:F.brand})}><span>제품원가</span><b>${won(T(c=>calc(c).icost))}원</b></div><div><span>배송비 (기사)</span><b>${won(T(c=>calc(c).dcost))}원</b></div><div data-go="margin" data-rm="${F.month||today().slice(0,7)}" style="cursor:pointer"><span>총마진 ${tc?pct(tm/tc*100):""} ›</span><b style="color:${tc?rateColor(tm/tc*100,true):"inherit"}">${won(tm)}원</b></div><div><span>입금 합계</span><b>${won(paid)}원</b></div></div>${nc?`<div class="hint">제품원가가 없는 계약 ${nc}건은 총마진에서 빠졌습니다.</div>`:""}`})()}
 
    ${(VIS.ids=list.map(c=>c.id),"")}
-   ${list.length?(F.cview==="table"&&!SEL.on?contractTable(list):`<div class="list">${list.map(c=>contractCard(c,true)).join("")}</div>`):`<div class="empty">조건에 맞는 계약이 없습니다.${S.canWrite?" 오른쪽 아래 <b>새 계약</b>으로 첫 계약을 등록하세요.":""}</div>`}
+   ${list.length?(F.cview==="table"&&!SEL.on?contractTable(list):`<div class="list">${list.map(c=>contractCard(c,true)).join("")}</div>`):emptyContracts()}
   </div>`;
 }
 
@@ -1827,6 +1834,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.newout){openLedger(null,{date:F.day,type:"경비",store:F.dstore||""});return}
   if(t.id==="btnMobile3"){closeSheet(true);openMobile();return}
   if(t.dataset.go){if(t.dataset.rm){F.rmonth=t.dataset.rm;F.mg.m=t.dataset.rm}go(t.dataset.go);return}
+  if(t.dataset.allmonths){F.month="";render();return}
   if(t.dataset.balfilter){F.onlyBal=true;F.month="";}
   if(t.dataset.copy!=null){e.stopPropagation();const v=fmtPhone(t.dataset.copy);try{await navigator.clipboard.writeText(v);toast("복사했습니다: "+v)}catch(err){toast(v)}return}
   if(t.dataset.open){const id=t.dataset.id;const st=curStack();if(sheetCtx)closeSheet(true);({contract:openContract,ledger:openLedger,vendor:openVendor,customer:openCustomer})[t.dataset.open](id);setStack(st);return}
