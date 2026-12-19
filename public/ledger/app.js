@@ -1597,7 +1597,7 @@ function acctPanel(){const ol='style="margin:0;padding-left:20px;display:flex;fl
     <div class="group"><div class="gh"><b>직원이 그만두면</b></div><ol ${ol}>
       <li><b>비밀번호 바꾸기</b>로 새 비밀번호를 정합니다.</li>
       <li><b>모든 기기 로그아웃</b>을 누릅니다. 이 기기도 같이 로그아웃됩니다.</li>
-      <li>계속 쓸 기기에서만 새 비밀번호로 다시 로그인합니다. 다른 기기는 앱을 다시 열 때 로그인 화면이 뜹니다.</li></ol>
+      <li>계속 쓸 기기에서만 새 비밀번호로 다시 로그인합니다. 다른 기기는 늦어도 10분 안에 장부가 닫히고 로그인 화면이 뜹니다.</li></ol>
       <div class="row"><button class="btn pri" id="pwChange">비밀번호 바꾸기</button><button class="btn danger" id="logoutAll">모든 기기 로그아웃</button><button class="btn" id="logoutMe">이 기기만 로그아웃</button></div></div>
   </div>`}
 function openPwChange(){openSheet("비밀번호 바꾸기",`<p class="hint" style="margin:0">새 비밀번호는 8자 이상, 숫자만 쓰지 말고 글자를 섞어 주세요. 바꾼 뒤에는 이 기기는 그대로 쓰고, 다른 기기는 <b>모든 기기 로그아웃</b>을 눌러야 막힙니다.</p>
@@ -1621,26 +1621,29 @@ function homeTop(){const T=window.ledgerTools;if(!T)return"";const t=today(),bal
   const row=(open,id,left,right)=>`<button class="card hrow" data-open="${open}" data-id="${esc(id)}"><div class="t">${left}<span class="grow"></span>${right}</div></button>`;
   const cLeft=c=>{const cu=custOf(c)||{};return`${storePill(c.store)}<b>${esc(cu.name||c.customerName||"이름 없음")}</b><span class="m">${esc(itemsSummary(c).slice(0,14))}</span>`};
   const money=a=>`<span class="amt num" style="color:var(--bad)">${won(a)}원</span>`;
-  const more=(n,spec)=>n>6?`<button class="btn sm"${dr(spec)}>전체 ${n}건 보기</button>`:"";
+  // 6줄까지 보여 주고, 더 있으면 "전체 N건 보기"로 펼친다 (합계는 항상 펼친 목록 전체의 합)
+  const HM=S.hmore||(S.hmore={});
+  const cut=(k,arr)=>HM[k]?arr:arr.slice(0,6);
+  const more=(k,n,u)=>n>6?`<button class="btn sm" data-hmore="${k}">${HM[k]?"접기":`전체 ${n}${u||"건"} 보기`}</button>`:"";
   return`<div class="sec"><div class="panel sec" style="gap:8px">
     <div class="sech"><h2>오늘 할 일</h2><small class="num">${esc(fmtD(t))}</small></div>
     <div class="mh">오늘 배송 ${cnt(td.deliveries.length)}${td.late.length?`<span class="pill bad">지난 날짜 ${td.late.length}건</span>`:""}</div>
-    ${td.deliveries.length||td.late.length?`<div class="list">${[...td.late,...td.deliveries].slice(0,6).map(c=>row("contract",c.id,cLeft(c),delPill(c))).join("")}</div>`:`<div class="hint">오늘 배송이 없습니다.</div>`}
+    ${td.deliveries.length||td.late.length?`<div class="list">${cut("dl",[...td.deliveries,...td.late]).map(c=>row("contract",c.id,cLeft(c),delPill(c))).join("")}</div>${more("dl",td.deliveries.length+td.late.length)}`:`<div class="hint">오늘 배송이 없습니다.</div>`}
     <div class="mh">오늘 받을 잔금 ${cnt(td.collect.length)}<b class="num" style="margin-left:auto;color:var(--bad)">${won(td.collectTotal)}원</b></div>
-    ${td.collect.length?`<div class="list">${td.collect.slice(0,6).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>`:`<div class="hint">오늘 받기로 한 잔금이 없습니다. (오늘 배송하는 계약과 오늘 받기로 한 예정 입금 기준)</div>`}
+    ${td.collect.length?`<div class="list">${cut("col",td.collect).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>${more("col",td.collect.length)}`:`<div class="hint">오늘 받기로 한 잔금이 없습니다. (오늘 배송하는 계약과 오늘 받기로 한 예정 입금 기준)</div>`}
     <div class="mh">오늘 연락할 고객 ${cnt(fl.length,"명")}</div>
-    ${fl.length?`<div class="list">${fl.slice(0,6).map(x=>row("customer",x.cu.id,`<b>${esc(x.cu.name||"이름 없음")}</b><span class="m num">${esc(fmtPhone(x.cu.phone))}</span>`,x.st.asOpen?`<span class="pill warn">A/S ${x.st.asOpen}</span>`:`<span class="pill info">연락 ${esc(fmtD(x.cu.nextContact))}</span>`)).join("")}</div>`:`<div class="hint">오늘 연락할 고객이 없습니다. 고객 카드에 <b>다음 연락일</b>을 넣어 두면 여기에 뜹니다.</div>`}
+    ${fl.length?`<div class="list">${cut("call",fl).map(x=>row("customer",x.cu.id,`<b>${esc(x.cu.name||"이름 없음")}</b><span class="m num">${esc(fmtPhone(x.cu.phone))}</span>`,x.st.asOpen?`<span class="pill warn">A/S ${x.st.asOpen}</span>`:`<span class="pill info">연락 ${esc(fmtD(x.cu.nextContact))}</span>`)).join("")}</div>${more("call",fl.length,"명")}`:`<div class="hint">오늘 연락할 고객이 없습니다. 고객 카드에 <b>다음 연락일</b>을 넣어 두면 여기에 뜹니다.</div>`}
   </div></div>
   <div class="sec"><div class="two">
     <div class="panel sec" style="gap:10px">
       <div class="sech"><h2><button class="hlink"${dr({k:"contracts",bal:1})}>받을 돈</button></h2><b class="amt num" style="font-size:20px;color:${rv.total?"var(--bad)":"var(--muted)"}">${won(rv.total)}원</b></div>
       <div class="hint" style="margin-top:-8px">잔금이 남은 계약 ${rv.list.length}건 · 많이 남은 순서</div>
-      ${rv.list.length?`<div class="list">${rv.list.slice(0,6).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>${more(rv.list.length,{k:"contracts",bal:1})}`:`<div class="empty">받을 잔금이 없습니다.</div>`}
+      ${rv.list.length?`<div class="list">${cut("rv",rv.list).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>${more("rv",rv.list.length)}`:`<div class="empty">받을 잔금이 없습니다.</div>`}
     </div>
     <div class="panel sec" style="gap:10px">
       <div class="sech"><h2><button class="hlink"${dr({k:"ledger",types:["매입","경비"],due:1})}>줄 돈</button></h2><b class="amt num" style="font-size:20px;color:${pv.total?"var(--bad)":"var(--muted)"}">${won(pv.total)}원</b></div>
       <div class="hint" style="margin-top:-8px">본사·거래처에 아직 안 낸 매입·경비 ${pv.groups.reduce((a,g)=>a+g.count,0)}건 · 거래처별</div>
-      ${pv.groups.length?`<div class="list">${pv.groups.slice(0,6).map(g=>`<button class="card hrow"${dr(g.vendorId?{k:"ledger",types:["매입","경비"],due:1,vendorId:g.vendorId}:{k:"ledger",types:["매입","경비"],due:1})}><div class="t"><b>${esc(vendorName(g.vendorId)||"거래처 미지정")}</b><span class="m">미지급 ${g.count}건</span><span class="grow"></span>${money(g.amount)}</div></button>`).join("")}</div>${more(pv.groups.length,{k:"ledger",types:["매입","경비"],due:1})}`:`<div class="empty">줄 돈이 없습니다.</div>`}
+      ${pv.groups.length?`<div class="list">${cut("pv",pv.groups).map(g=>`<button class="card hrow"${dr(g.vendorId?{k:"ledger",types:["매입","경비"],due:1,vendorId:g.vendorId}:{k:"ledger",types:["매입","경비"],due:1})}><div class="t"><b>${esc(vendorName(g.vendorId)||"거래처 미지정")}</b><span class="m">미지급 ${g.count}건</span><span class="grow"></span>${money(g.amount)}</div></button>`).join("")}</div>${more("pv",pv.groups.length,"곳")}`:`<div class="empty">줄 돈이 없습니다.</div>`}
     </div>
   </div></div>`}
 
@@ -1768,6 +1771,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.act==="back"){requestClose(false);return}
   if(t.dataset.pickcust){pickCust(t.dataset.pickcust);return}
   if(t.dataset.quick){quickAct(t.dataset.quick);return}
+  if(t.dataset.hmore){const H=S.hmore||(S.hmore={});H[t.dataset.hmore]=!H[t.dataset.hmore];render();return}
   if(t.id==="pwChange"&&acct){openPwChange();return}
   if(t.id==="logoutAll"&&acct){logoutAll(t);return}
   if(t.id==="logoutMe"&&acct){t.disabled=true;await acct.signOut(false);return}

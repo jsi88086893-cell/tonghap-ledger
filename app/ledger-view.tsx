@@ -16,10 +16,15 @@ declare global {
   }
 }
 
-function loadScript(src: string) {
+// integrity: 외부 파일이 한 글자라도 바뀌면 실행하지 않게 하는 안전 검사 값
+function loadScript(src: string, integrity?: string) {
   return new Promise<void>((resolve) => {
     const s = document.createElement("script");
     s.src = src;
+    if (integrity) {
+      s.integrity = integrity;
+      s.crossOrigin = "anonymous";
+    }
     s.onload = () => resolve();
     s.onerror = () => resolve(); // QR 코드 도구를 못 불러와도 장부는 열리게 한다
     document.body.appendChild(s);
@@ -37,7 +42,10 @@ export default function LedgerView() {
     // 연락처 가져오기·자동 채우기·빠른 입력·홈 요약 규칙을 장부 코드(public/ledger/app.js)에서 쓸 수 있게 건네준다
     window.ledgerTools = { ...contactsImport, ...autofill, ...quick, ...homeSummary };
     (async () => {
-      await loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
+      await loadScript(
+        "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js",
+        "sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==",
+      );
       await loadScript("/ledger/app.js");
     })();
   }, []);

@@ -15,6 +15,7 @@ type QuerySnap = { docs: DocSnap[] };
 type ErrFn = (e: { message?: string }) => void;
 
 const TABLE = "docs";
+const PAGE = 1000; // Supabase가 한 번에 주는 최대 건수. 이보다 많으면 여러 번 나눠 받는다.
 const BUCKET = "attachments";
 
 function snap(id: string, data: Data | undefined): DocSnap {
@@ -26,6 +27,8 @@ export function createLedgerBridge(supabase: SupabaseClient) {
   const cache = new Map<string, Map<string, Data>>();
   const listeners = new Map<string, Set<() => void>>();
   let channelStarted = false;
+  const loadedCols = new Set<string>(); // 화면이 쓰고 있는 묶음 (다시 연결될 때 새로 받는다)
+  let resyncing = false;
 
   function bucket(col: string) {
     if (!cache.has(col)) cache.set(col, new Map());
@@ -53,22 +56,97 @@ export function createLedgerBridge(supabase: SupabaseClient) {
         else bucket(row.col).set(row.id, row.data || {});
         notify(row.col);
       })
-      .subscribe();
+      .subscribe((status) => {
+        // 휴대폰 잠자기 등으로 끊겼다가 다시 연결되면, 그동안 다른 기기에서 바뀐 내용을 새로 받는다
+        if (status === "SUBSCRIBED") void resync();
+      });
+    if (typeof window !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void resync();
+      });
+      window.addEventListener("online", () => void resync());
+    }
   }
 
-  async function loadCol(col: string, max: number) {
-    const { data, error } = await supabase.from(TABLE).select("id,data").eq("col", col).limit(max);
-    if (error) throw error;
+  // 화면이 쓰는 모든 묶음을 서버에서 다시 받아 화면을 고친다
+  async function resync() {
+    if (resyncing || !loadedCols.size) return;
+    resyncing = true;
+    try {
+      for (const col of loadedCols) {
+        try {
+          await loadCol(col);
+          notify(col);
+        } catch {
+          // 인터넷이 아직 안 되면 다음 기회에 다시 받는다
+        }
+      }
+    } finally {
+      resyncing = false;
+    }
+  }
+
+  // 묶음 하나를 빠짐없이 받는다 (1000건씩 나눠서)
+  async function loadCol(col: string) {
+    const rows: { id: string; data: Data }[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from(TABLE)
+        .select("id,data")
+        .eq("col", col)
+        .order("id")
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      rows.push(...(data as { id: string; data: Data }[]));
+      if (!data || data.length < PAGE) break;
+    }
     const b = bucket(col);
     b.clear();
-    for (const r of data as { id: string; data: Data }[]) b.set(r.id, r.data || {});
+    for (const r of rows) b.set(r.id, r.data || {});
+    loadedCols.add(col);
   }
 
+  // 서버에 있는 문서 하나를 다시 받아 화면에 알린다
+  async function reloadDoc(col: string, id: string) {
+    const { data } = await supabase.from(TABLE).select("data").eq("col", col).eq("id", id).maybeSingle();
+    if (data) bucket(col).set(id, (data as { data: Data }).data || {});
+    else bucket(col).delete(id);
+    notify(col);
+  }
+
+  const CONFLICT = "다른 기기에서 먼저 고친 내용이 있어 새로 불러왔습니다. 확인한 뒤 다시 고쳐 주세요.";
+
+  // 저장: 내가 보고 있던 것과 서버 내용이 같을 때만 덮어쓴다.
+  // 그사이 다른 기기에서 고쳤다면 저장하지 않고 새 내용을 불러온다 (다른 기기의 입금 등이 지워지지 않게).
   async function setDoc(col: string, id: string, data: Data) {
-    const { error } = await supabase
-      .from(TABLE)
-      .upsert({ col, id, data, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    const before = bucket(col).get(id);
+    const now = new Date().toISOString();
+    try {
+      if (before === undefined) {
+        const { error } = await supabase.from(TABLE).insert({ col, id, data, updated_at: now });
+        if (error) {
+          if (error.code === "23505") {
+            await reloadDoc(col, id);
+            throw new Error(CONFLICT);
+          }
+          throw error;
+        }
+      } else {
+        let q = supabase.from(TABLE).update({ data, updated_at: now }).eq("col", col).eq("id", id);
+        const seen = before.updatedAt;
+        q = seen === undefined || seen === null ? q.is("data->>updatedAt", null) : q.eq("data->>updatedAt", String(seen));
+        const { data: rows, error } = await q.select("id");
+        if (error) throw error;
+        if (!rows || rows.length === 0) {
+          await reloadDoc(col, id);
+          throw new Error(CONFLICT);
+        }
+      }
+    } catch (e) {
+      // 저장이 안 됐으면 화면도 서버 내용으로 되돌린다 (저장된 것처럼 보이지 않게)
+      notify(col);
+      throw e;
+    }
     bucket(col).set(id, data);
   }
 
@@ -87,7 +165,8 @@ export function createLedgerBridge(supabase: SupabaseClient) {
             const emit = () => cb({ docs: [...bucket(col)].map(([id, d]) => snap(id, d)) });
             const off = listen(col, emit);
             startRealtime();
-            loadCol(col, max).then(emit, (e) => onErr && onErr(e));
+            void max; // 원래 코드는 1000건까지만 받았지만, 이제는 모두 받는다
+            loadCol(col).then(emit, (e) => onErr && onErr(e));
             return off;
           },
         };

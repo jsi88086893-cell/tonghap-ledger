@@ -23,7 +23,8 @@ export default function Home() {
       setSession(s);
     });
 
-    // 다른 기기에서 "모든 기기 로그아웃"을 누르면, 이 기기도 앱을 다시 볼 때(화면 켜기·5분마다) 로그인 화면으로 보낸다.
+    // 다른 기기에서 "모든 기기 로그아웃"을 누르면, 이 기기도 앱을 다시 볼 때(화면 켜기·1분마다) 로그인 화면으로 보낸다.
+    // 이미 받은 출입증(토큰)도 Supabase 설정에서 10분이면 끝나게 해 두어, 늦어도 10분 뒤에는 장부를 못 연다.
     const check = async () => {
       if (document.visibilityState !== "visible") return;
       const { data } = await supabase.auth.getSession();
@@ -33,7 +34,7 @@ export default function Home() {
     };
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
-    const timer = setInterval(check, 5 * 60 * 1000);
+    const timer = setInterval(check, 60 * 1000);
     return () => {
       sub.subscription.unsubscribe();
       document.removeEventListener("visibilitychange", check);
