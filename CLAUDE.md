@@ -15,7 +15,7 @@
 - 저장소: Supabase (프로젝트 `tonghap-ledger`, 서울 지역)
   - 표 `docs`: 장부 전체. 묶음 이름(`col`) + 문서 번호(`id`) + 내용(`data`)
     - 묶음: `contracts`(계약), `customers`(고객), `vendors`(거래처), `ledger`(매입매출), `meta`(설정, id=`settings`)
-  - 표 `members`: 장부를 볼 수 있는 계정. 맨 처음 가입한 계정(사장님)만 자동 등록된다. 새 가입은 Supabase 설정에서 막아 두었다(사장님 계정 하나를 직원과 같이 씀).
+  - 표 `members`: 장부를 볼 수 있는 계정. 사장님 계정 하나만 들어 있다. 새로 가입해도 자동으로 들어가지 않으며(2026-12-19 자동 등록 없앰), 새 가입도 Supabase 설정에서 막아 두었다(사장님 계정 하나를 직원과 같이 씀).
   - 보관함 `attachments`: 첨부 사진·서류 (비공개)
   - 구조는 `db/schema.sql`에 있다.
 - 로그인: Supabase Auth (이메일 + 비밀번호)
