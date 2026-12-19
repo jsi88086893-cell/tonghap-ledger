@@ -1740,7 +1740,8 @@ async function importVcf(){
       const saved=await save("customers",cust);
       const atts=[];let photoLost=false;
       if(r.photo&&assets){const a=await upPhoto(r);if(a){atts.push(a);ph++}else{phFail++;photoLost=true}}
-      const o={date,store,status:r.paid?"배송완료":"계약",deliveryStatus:r.paid?"완료":"미정",
+      // 연락처에 있는 계약은 모두 배송이 끝난 계약 (25.12 잔금 남은 계약 포함, 2026-12-19 사장님 확인)
+      const o={date,store,status:"배송완료",deliveryStatus:"완료",
         customerId:saved.id,customerName:saved.name,customerPhone:saved.phone,
         items:[{brand:"기타",name:"연락처에서 가져온 계약",qty:1,price:p.total,cost:0}],discount:0,deliveryFee:0,deliveryCost:0,
         payments:r.paid?[{kind:"잔금",amount:p.total,date,method:"",planned:false,memo:"연락처에서 가져올 때 완납 처리"}]:[],
