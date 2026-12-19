@@ -115,6 +115,9 @@ export function createLedgerBridge(supabase: SupabaseClient) {
   }
 
   const CONFLICT = "다른 기기에서 먼저 고친 내용이 있어 새로 불러왔습니다. 확인한 뒤 다시 고쳐 주세요.";
+  // DB 금액 검사(db/schema.sql의 docs_amounts_ok)에 걸리면 쉬운 말로 바꾼다
+  const BAD_AMOUNT = "금액·수량·원가는 0 이상 숫자로 넣어 주세요 (1000억 원 이하).";
+  const friendly = (e: { code?: string }) => (e.code === "23514" ? new Error(BAD_AMOUNT) : e);
 
   // 저장: 내가 보고 있던 것과 서버 내용이 같을 때만 덮어쓴다.
   // 그사이 다른 기기에서 고쳤다면 저장하지 않고 새 내용을 불러온다 (다른 기기의 입금 등이 지워지지 않게).
@@ -129,14 +132,14 @@ export function createLedgerBridge(supabase: SupabaseClient) {
             await reloadDoc(col, id);
             throw new Error(CONFLICT);
           }
-          throw error;
+          throw friendly(error);
         }
       } else {
         let q = supabase.from(TABLE).update({ data, updated_at: now }).eq("col", col).eq("id", id);
         const seen = before.updatedAt;
         q = seen === undefined || seen === null ? q.is("data->>updatedAt", null) : q.eq("data->>updatedAt", String(seen));
         const { data: rows, error } = await q.select("id");
-        if (error) throw error;
+        if (error) throw friendly(error);
         if (!rows || rows.length === 0) {
           await reloadDoc(col, id);
           throw new Error(CONFLICT);

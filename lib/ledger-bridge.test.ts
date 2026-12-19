@@ -86,4 +86,16 @@ describe("장부 저장", () => {
     await expect(db.collection("contracts").doc("n").set({ updatedAt: 10, memo: "내 것" })).rejects.toThrow(/다른 기기/);
     expect(rows[0].data.memo).toBe("다른 기기");
   });
+
+  it("DB 금액 검사에 걸리면 쉬운 말로 알려 준다", async () => {
+    const rows: Row[] = [];
+    const sb = fakeSupabase(rows) as unknown as { from: () => Record<string, unknown> };
+    const realFrom = sb.from;
+    sb.from = () => {
+      const q = realFrom();
+      return { ...q, insert: () => Promise.resolve({ data: null, error: { code: "23514", message: "violates check constraint" } }) };
+    };
+    const db = (await createLedgerBridge(sb as unknown as SupabaseClient).use("db")) as Db;
+    await expect(db.collection("contracts").doc("x").set({ updatedAt: 1, items: [{ price: -1 }] })).rejects.toThrow(/0 이상 숫자/);
+  });
 });

@@ -38,6 +38,46 @@ create policy "장부 주인만" on public.docs for all to authenticated
   using (public.is_member()) with check (public.is_member());
 alter table public.docs replica identity full;
 
+-- 4) 금액·수량 검사: 계약과 매입·경비 기록의 금액·수량·원가는 0 이상, 1000억 이하의 숫자만 저장된다.
+--    (화면 입력란 검사만으로는 API를 직접 부르는 요청을 막을 수 없어서 DB에서 검사한다.
+--     반품 환불·장려금은 따로 "기타매출"로 적으므로 음수가 필요 없다. 재고 조정(설정)은 검사하지 않는다.)
+create or replace function public.ok_amount(v jsonb) returns boolean
+language sql immutable set search_path = public as $$
+  select case
+    when v is null or v = 'null'::jsonb then true
+    when jsonb_typeof(v) = 'number' then (v::text)::numeric between 0 and 100000000000
+    when jsonb_typeof(v) = 'string' then
+      (v #>> '{}') = ''
+      or (replace(v #>> '{}', ',', '') ~ '^[0-9]+(\.[0-9]+)?$'
+          and replace(v #>> '{}', ',', '')::numeric <= 100000000000)
+    else false
+  end
+$$;
+
+create or replace function public.ok_rows(arr jsonb, keys text[]) returns boolean
+language sql immutable set search_path = public as $$
+  select coalesce(bool_and(public.ok_amount(e -> k)), true)
+  from jsonb_array_elements(case when jsonb_typeof(arr) = 'array' then arr else '[]'::jsonb end) e,
+       unnest(keys) k
+$$;
+
+create or replace function public.docs_amounts_ok(col text, d jsonb) returns boolean
+language sql immutable set search_path = public as $$
+  select case col
+    when 'contracts' then
+      public.ok_amount(d -> 'discount') and public.ok_amount(d -> 'deliveryFee') and public.ok_amount(d -> 'deliveryCost')
+      and public.ok_rows(d -> 'items', array['price', 'cost', 'qty'])
+      and public.ok_rows(d -> 'payments', array['amount'])
+    when 'ledger' then
+      public.ok_amount(d -> 'amount') and public.ok_amount(d -> 'paid')
+      and public.ok_rows(d -> 'items', array['qty', 'cost'])
+    else true
+  end
+$$;
+
+alter table public.docs drop constraint if exists docs_amounts_ok;
+alter table public.docs add constraint docs_amounts_ok check (public.docs_amounts_ok(col, data));
+
 -- 휴대폰과 PC에 바로 반영되도록 실시간 알림을 켠다.
 do $$ begin
   alter publication supabase_realtime add table public.docs;
