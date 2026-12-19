@@ -15,7 +15,7 @@
 - 저장소: Supabase (프로젝트 `tonghap-ledger`, 서울 지역)
   - 표 `docs`: 장부 전체. 묶음 이름(`col`) + 문서 번호(`id`) + 내용(`data`)
     - 묶음: `contracts`(계약), `customers`(고객), `vendors`(거래처), `ledger`(매입매출), `meta`(설정, id=`settings`)
-  - 표 `members`: 장부를 볼 수 있는 계정. 맨 처음 가입한 계정만 자동 등록된다.
+  - 표 `members`: 장부를 볼 수 있는 계정. 맨 처음 가입한 계정(사장님)만 자동 등록된다. 새 가입은 Supabase 설정에서 막아 두었다(사장님 계정 하나를 직원과 같이 씀).
   - 보관함 `attachments`: 첨부 사진·서류 (비공개)
   - 구조는 `db/schema.sql`에 있다.
 - 로그인: Supabase Auth (이메일 + 비밀번호)
@@ -24,7 +24,7 @@
 ## 폴더 구조
 
 - `app/page.tsx` — 첫 화면. 로그인했으면 장부, 아니면 로그인 화면
-- `app/login-form.tsx` — 로그인·처음 사용(계정 만들기) 화면
+- `app/login-form.tsx` — 로그인 화면 (계정 만들기는 닫음)
 - `app/ledger-view.tsx` — 장부 화면을 띄우는 곳
 - `app/api/blob/[...path]/route.ts` — 첨부 파일 열기 (`/_blob/파일이름` 주소가 여기로 연결됨)
 - `app/globals.css` — 장부 디자인 (원래 앱에서 그대로 옮김)
@@ -32,6 +32,12 @@
 - `lib/ledger-bridge.ts` — 장부 코드가 쓰던 Claude 저장 기능을 Supabase로 바꿔 주는 연결 코드
 - `lib/ledger-markup.ts` — 장부 화면의 뼈대 HTML
 - `lib/supabase-browser.ts` — Supabase 연결
+- `lib/contacts-import.ts` — 휴대폰 연락처 파일(.vcf)을 고객·계약으로 옮기는 규칙
+- `lib/autofill.ts` — 고객 이름·전화 자동 찾기, 제품의 지난번 가격·원가 채우기
+- `lib/quick.ts` — 홈 빠른 입력(입금 받기·배송 완료)의 계약 고르기 목록
+- `lib/home-summary.ts` — 홈 맨 위 오늘 할 일·받을 돈·줄 돈 계산
+- `lib/account.ts` — 새 비밀번호 확인, 다른 기기에서 로그아웃당했는지 판단
+- `lib/*.test.ts` — 위 규칙들의 자동 테스트 (Vitest)
 - `db/schema.sql` — Supabase 표·보안 규칙
 - `original/` — 원래 Claude 앱 HTML 보관본 (배포하지 않음)
 
@@ -40,6 +46,7 @@
 - `npm run dev` — 개발 서버 실행 (http://localhost:3000)
 - `npm run lint` — 코드 검사
 - `npm run build` — 배포용 빌드 (오류 확인)
+- `npm test` — 자동 테스트 (핵심 계산이 맞는지 확인)
 
 ## 작업 절차 (검증 루프)
 
