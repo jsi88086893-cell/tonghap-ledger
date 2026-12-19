@@ -191,7 +191,7 @@ function viewHome(){
     ch+=`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="${x.m===m?"var(--fg)":"var(--muted)"}" font-weight="${x.m===m?700:400}">${+x.m.slice(5)}월</text>`;
     ch+=`<rect x="${pl+bw*i}" y="${pt}" width="${bw}" height="${H-pt}" fill="transparent"${dr({k:"items",m:x.m})}><title>${+x.m.slice(5)}월 상세 보기</title></rect>`});
   ch+=`</svg>`;
-  return `${banner()}
+  return `${banner()}${quickBar()}
   <div class="sec">
     <div class="sech"><h2><button class="hlink" data-go="report" data-rm="${m}">${+m.slice(5)}월 현황</button></h2><select class="inp" style="width:auto" id="fMonth">${monthOpts(m)}</select></div>
     <div class="kpis">
@@ -1588,6 +1588,36 @@ function openCustomer(id,preset={}){
     onDelete:id?async()=>{if(cs.length){toast("계약이 있는 고객은 계약을 먼저 지워야 합니다");return false}const b=clean(S.customers.find(x=>x.id===id));await removeDoc("customers",id);toastUndo("고객을 삭제했습니다",async()=>{await save("customers",b);toast("되살렸습니다")})}:null});
 }
 
+/* ================= 빠른 입력 (홈 맨 위 버튼) ================= */
+// 고를 계약 목록 규칙은 lib/quick.ts (window.ledgerTools.quickContracts)에 있다.
+const Q={mode:""};
+const QIC={pay:'<circle cx="12" cy="12" r="8.5"/><path d="M7.5 9l1.8 6 2.7-5.5 2.7 5.5 1.8-6M6.5 12h11"/>',stock:'<path d="M3 7.5l9-4 9 4-9 4z"/><path d="M3 7.5v9l9 4 9-4v-9M12 11.5v9"/>'};
+function quickBar(){if(!S.canWrite)return"";
+  const B=[["contract","새 계약",IC.contracts],["pay","입금 받기",QIC.pay],["deliv","배송 완료",IC.delivery],["ledger","매입·경비",IC.ledger],["stock","입고·출고",QIC.stock]];
+  return`<div class="qbar" role="group" aria-label="빠른 입력">${B.map(([k,l,ic])=>`<button class="qbtn" data-quick="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${ic}</svg><span>${l}</span></button>`).join("")}</div>`}
+function quickListHTML(mode,q){const T=window.ledgerTools;const rows=T?T.quickContracts(S.contracts,{mode,query:q,customers:S.customers,balanceOf:c=>calc(c).balance}):[];
+  if(!rows.length)return`<div class="empty">${String(q||"").replace(/\s/g,"").length>=2?"찾는 계약이 없습니다":mode==="pay"?"받을 잔금이 남은 계약이 없습니다":"배송할 계약이 없습니다"}</div>`;
+  return rows.map(c=>{const cu=custOf(c)||{},k=calc(c);
+    const head=`${storePill(c.store)}<b>${esc(cu.name||c.customerName||"이름 없음")}</b><span class="m num">${esc(fmtPhone(cu.phone||c.customerPhone||""))}</span>`;
+    const sub=`<span class="m">${esc(itemsSummary(c).slice(0,24))}</span>`;
+    if(mode==="pay")return`<button type="button" class="card" data-qpay="${esc(c.id)}"><div class="t">${head}</div><div class="b">${sub}<span class="amt" style="color:var(--bad)">잔금 ${won(k.balance)}원</span></div></button>`;
+    return`<div class="card"><div class="t">${head}<span class="grow"></span>${delPill(c)}</div><div class="b">${sub}<button type="button" class="btn sm pri" data-qdeliv="${esc(c.id)}">배송 완료</button></div></div>`}).join("")}
+function openQuickPick(mode){Q.mode=mode;
+  openSheet(mode==="pay"?"입금 받기 · 계약 고르기":"배송 완료 · 계약 고르기",`<input class="inp" type="search" id="qSearch" placeholder="고객 이름 · 전화번호 · 지역 2글자" autocomplete="off" enterkeyhint="search"><div class="list" id="qList">${quickListHTML(mode,"")}</div>`);
+  const s=$("#qSearch");if(s)s.focus()}
+async function quickDelivered(id){const c=S.contracts.find(x=>x.id===id);if(!c)return;const o=clean(c);o.deliveryStatus="완료";if(!o.deliveryDate)o.deliveryDate=today();if(o.status==="계약")o.status="배송완료";
+  await save("contracts",o);const b=calc(o).balance;toast(b>0?`배송완료 처리했습니다. 잔금 ${won(b)}원이 남아 있습니다`:"배송완료 처리했습니다");
+  const l=$("#qList");if(l)l.innerHTML=quickListHTML("delivery",fv("qSearch"))}
+function quickAct(k){
+  if(k==="contract")return openContract();
+  if(k==="pay")return openQuickPick("pay");
+  if(k==="deliv")return openQuickPick("delivery");
+  if(k==="ledger")return openLedger();
+  if(k==="stock")return openSheet("입고 · 출고",`<div class="morelist"><button type="button" data-quick="in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${QIC.stock}</svg>입고<br><small class="hint">본사·거래처에서 들어온 상품</small></button><button type="button" data-quick="out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${IC.delivery}</svg>출고<br><small class="hint">계약 없이 매장 재고 빼기</small></button></div>`);
+  if(k==="in"){closeSheet(true);return openLedger(null,{type:"매입",category:"상품매입"})}
+  if(k==="out"){closeSheet(true);return openStockOut(S.settings.brands[0],"")}
+}
+
 /* ================= 자동 채우기 ================= */
 // 찾기·가격 규칙은 lib/autofill.ts (window.ledgerTools)에 있다.
 function showCustSug(q){const box=$("#custSug");if(!box)return;const T=window.ledgerTools;const list=T?T.findCustomers(S.customers,q):[];
@@ -1681,6 +1711,9 @@ document.addEventListener("click",async e=>{
   if(t.dataset.drill){let spec;try{spec=JSON.parse(t.dataset.drill)}catch(err){return}const st=curStack();closeSheet(true);openDrill(spec,st);return}
   if(t.dataset.act==="back"){requestClose(false);return}
   if(t.dataset.pickcust){pickCust(t.dataset.pickcust);return}
+  if(t.dataset.quick){quickAct(t.dataset.quick);return}
+  if(t.dataset.qpay){const id=t.dataset.qpay;closeSheet(true);openPay(id);return}
+  if(t.dataset.qdeliv){t.disabled=true;await quickDelivered(t.dataset.qdeliv);return}
   if(t.dataset.act==="closeall"){requestClose(true);return}
   if(t.dataset.act==="keep"){const f=$("#sheetRoot footer");if(f&&f.dataset.orig!=null){f.innerHTML=f.dataset.orig;delete f.dataset.orig;delete f.dataset.confirm}return}
   if(t.dataset.act==="discard"){closeSheet(t.dataset.all?true:undefined);return}
@@ -1795,6 +1828,7 @@ document.addEventListener("input",e=>{const t=e.target;
     if(sheetCtx)sheetCtx.dirty=Object.keys(GRID.edits).length>0;return}
   if(sheetCtx&&t.closest("#sbody")&&!/^(gM|gStore|gBrand)$/.test(t.id))sheetCtx.dirty=true;
   if(t.id==="fQ"){F.q=t.value;render()}if(t.id==="fVq"){F.vq=t.value;render()}if(t.id==="fMq"){F.mq=t.value;render()}if(t.id==="fSq"){F.sq=t.value;render()}if(t.id==="fCq"){F.cq=t.value;render()}
+  if(t.id==="qSearch"){const l=$("#qList");if(l)l.innerHTML=quickListHTML(Q.mode,t.value)}
   if(t.id==="cName"||(t.id==="cPhone"&&t.value.replace(/\D/g,"").length<10))showCustSug(t.value);
 });
 document.addEventListener("change",e=>{const t=e.target;
