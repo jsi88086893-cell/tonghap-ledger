@@ -191,7 +191,7 @@ function viewHome(){
     ch+=`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="${x.m===m?"var(--fg)":"var(--muted)"}" font-weight="${x.m===m?700:400}">${+x.m.slice(5)}월</text>`;
     ch+=`<rect x="${pl+bw*i}" y="${pt}" width="${bw}" height="${H-pt}" fill="transparent"${dr({k:"items",m:x.m})}><title>${+x.m.slice(5)}월 상세 보기</title></rect>`});
   ch+=`</svg>`;
-  return `${banner()}${quickBar()}
+  return `${banner()}${quickBar()}${homeTop()}
   <div class="sec">
     <div class="sech"><h2><button class="hlink" data-go="report" data-rm="${m}">${+m.slice(5)}월 현황</button></h2><select class="inp" style="width:auto" id="fMonth">${monthOpts(m)}</select></div>
     <div class="kpis">
@@ -204,18 +204,12 @@ function viewHome(){
       ${(()=>{const sd=[...stockData().values()];if(!sd.length)return`<button class="kpi" data-go="stock"><div class="l">매장 재고</div><div class="v num">-</div><div class="d">입고를 등록하면 보입니다</div></button>`;const tot=sd.reduce((a,r)=>a+Math.max(0,r.stock),0),sh=sd.filter(r=>r.avail<0).length;return`<button class="kpi ${sh?"alert":""}" data-go="stock"><div class="l">매장 재고</div><div class="v num">${won(tot)}<small>개</small></div><div class="d">${S.settings.stores.map(s=>`${esc(s)} ${won(sd.reduce((a,r)=>a+Math.max(0,r.ss[s]||0),0))}`).join(" · ")}${sh?` · 부족 ${sh}`:""}</div></button>`})()}
     </div>
   </div>
-  <div class="sec"><div class="two">
+  <div class="sec"><div>
     <div class="panel sec" style="gap:10px">
       <div class="sech"><h2><button class="hlink" data-go="delivery">이번 주 배송</button></h2><small>${unsched?`날짜 미정 ${unsched}건 · `:""}<a href="#delivery">전체 일정</a></small></div>
       ${upcoming.length?`<div class="list">${upcoming.map(deliveryCard).join("")}</div>`:`<div class="empty">7일 안에 잡힌 배송이 없습니다.</div>`}
     </div>
-    <div class="panel sec" style="gap:10px">
-      <div class="sech"><h2><button class="hlink"${dr({k:"contracts",bal:1})}>잔금 받을 계약</button></h2><small><button class="copy"${dr({k:"contracts",bal:1})}>전체 보기</button></small></div>
-      ${topBal.length?`<div class="list">${topBal.map(contractCard).join("")}</div>`:`<div class="empty">미수 잔금이 없습니다.</div>`}
-    </div>
   </div></div>
-  ${(()=>{const tt=today();const fl=S.customers.map(cu=>({cu,st:custStats(cu)})).filter(x=>(x.cu.nextContact&&x.cu.nextContact<=tt)||x.st.asOpen).sort((a,b)=>(a.cu.nextContact||"9").localeCompare(b.cu.nextContact||"9")).slice(0,6);
-    return`<div class="sec"><div class="panel sec" style="gap:10px"><div class="sech"><h2><button class="hlink" data-cf="call">연락할 고객 · A/S</button></h2><small>고객 카드의 다음 연락일과 A/S 기록 기준</small></div>${fl.length?`<div class="list">${fl.map(customerCard).join("")}</div>`:`<div class="empty">오늘 연락할 고객이 없습니다. 고객 카드에 <b>다음 연락일</b>을 넣어 두면 여기에 뜹니다.</div>`}</div></div>`})()}
   <div class="sec">
     <div class="panel sec" style="gap:10px">
       <div class="sech"><h2><button class="hlink"${dr({k:"items",m})}>브랜드 · 매장별 ${+m.slice(5)}월 매출</button></h2><small>칸을 누르면 상세</small></div>
@@ -1587,6 +1581,39 @@ function openCustomer(id,preset={}){
       await save("customers",{...cur,name:fv("uName"),phone:ph,address:fv("uAddr"),source:fv("uSrc"),phone2:fv("uPhone2"),interest:fv("uInterest"),nextContact:fv("uNext"),tags:fv("uTags"),vip:$("#uVip").checked,memo:fv("uMemo"),logs:clean(draftLogs),attachments:draftAtt});toast("저장했습니다")},
     onDelete:id?async()=>{if(cs.length){toast("계약이 있는 고객은 계약을 먼저 지워야 합니다");return false}const b=clean(S.customers.find(x=>x.id===id));await removeDoc("customers",id);toastUndo("고객을 삭제했습니다",async()=>{await save("customers",b);toast("되살렸습니다")})}:null});
 }
+
+/* ================= 홈 맨 위: 오늘 할 일 → 받을 돈 → 줄 돈 ================= */
+// 숫자 계산 규칙은 lib/home-summary.ts (window.ledgerTools)에 있다. 합계는 항상 아래 목록을 더한 값이다.
+function homeTop(){const T=window.ledgerTools;if(!T)return"";const t=today(),balOf=c=>calc(c).balance;
+  const td=T.todayTasks(S.contracts,t,balOf),rv=T.receivables(S.contracts,balOf),pv=T.payables(S.ledger);
+  const fl=S.customers.map(cu=>({cu,st:custStats(cu)})).filter(x=>(x.cu.nextContact&&x.cu.nextContact<=t)||x.st.asOpen).sort((a,b)=>(a.cu.nextContact||"9").localeCompare(b.cu.nextContact||"9"));
+  const cnt=(n,u)=>`<span class="pill ${n?"info":""}">${n}${u||"건"}</span>`;
+  // 한 줄짜리 목록 (누르면 계약·고객 창이 열림)
+  const row=(open,id,left,right)=>`<button class="card hrow" data-open="${open}" data-id="${esc(id)}"><div class="t">${left}<span class="grow"></span>${right}</div></button>`;
+  const cLeft=c=>{const cu=custOf(c)||{};return`${storePill(c.store)}<b>${esc(cu.name||c.customerName||"이름 없음")}</b><span class="m">${esc(itemsSummary(c).slice(0,14))}</span>`};
+  const money=a=>`<span class="amt num" style="color:var(--bad)">${won(a)}원</span>`;
+  const more=(n,spec)=>n>6?`<button class="btn sm"${dr(spec)}>전체 ${n}건 보기</button>`:"";
+  return`<div class="sec"><div class="panel sec" style="gap:8px">
+    <div class="sech"><h2>오늘 할 일</h2><small class="num">${esc(fmtD(t))}</small></div>
+    <div class="mh">오늘 배송 ${cnt(td.deliveries.length)}${td.late.length?`<span class="pill bad">지난 날짜 ${td.late.length}건</span>`:""}</div>
+    ${td.deliveries.length||td.late.length?`<div class="list">${[...td.late,...td.deliveries].slice(0,6).map(c=>row("contract",c.id,cLeft(c),delPill(c))).join("")}</div>`:`<div class="hint">오늘 배송이 없습니다.</div>`}
+    <div class="mh">오늘 받을 잔금 ${cnt(td.collect.length)}<b class="num" style="margin-left:auto;color:var(--bad)">${won(td.collectTotal)}원</b></div>
+    ${td.collect.length?`<div class="list">${td.collect.slice(0,6).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>`:`<div class="hint">오늘 받기로 한 잔금이 없습니다. (오늘 배송하는 계약과 오늘 받기로 한 예정 입금 기준)</div>`}
+    <div class="mh">오늘 연락할 고객 ${cnt(fl.length,"명")}</div>
+    ${fl.length?`<div class="list">${fl.slice(0,6).map(x=>row("customer",x.cu.id,`<b>${esc(x.cu.name||"이름 없음")}</b><span class="m num">${esc(fmtPhone(x.cu.phone))}</span>`,x.st.asOpen?`<span class="pill warn">A/S ${x.st.asOpen}</span>`:`<span class="pill info">연락 ${esc(fmtD(x.cu.nextContact))}</span>`)).join("")}</div>`:`<div class="hint">오늘 연락할 고객이 없습니다. 고객 카드에 <b>다음 연락일</b>을 넣어 두면 여기에 뜹니다.</div>`}
+  </div></div>
+  <div class="sec"><div class="two">
+    <div class="panel sec" style="gap:10px">
+      <div class="sech"><h2><button class="hlink"${dr({k:"contracts",bal:1})}>받을 돈</button></h2><b class="amt num" style="font-size:20px;color:${rv.total?"var(--bad)":"var(--muted)"}">${won(rv.total)}원</b></div>
+      <div class="hint" style="margin-top:-8px">잔금이 남은 계약 ${rv.list.length}건 · 많이 남은 순서</div>
+      ${rv.list.length?`<div class="list">${rv.list.slice(0,6).map(x=>row("contract",x.contract.id,cLeft(x.contract),money(x.amount))).join("")}</div>${more(rv.list.length,{k:"contracts",bal:1})}`:`<div class="empty">받을 잔금이 없습니다.</div>`}
+    </div>
+    <div class="panel sec" style="gap:10px">
+      <div class="sech"><h2><button class="hlink"${dr({k:"ledger",types:["매입","경비"],due:1})}>줄 돈</button></h2><b class="amt num" style="font-size:20px;color:${pv.total?"var(--bad)":"var(--muted)"}">${won(pv.total)}원</b></div>
+      <div class="hint" style="margin-top:-8px">본사·거래처에 아직 안 낸 매입·경비 ${pv.groups.reduce((a,g)=>a+g.count,0)}건 · 거래처별</div>
+      ${pv.groups.length?`<div class="list">${pv.groups.slice(0,6).map(g=>`<button class="card hrow"${dr(g.vendorId?{k:"ledger",types:["매입","경비"],due:1,vendorId:g.vendorId}:{k:"ledger",types:["매입","경비"],due:1})}><div class="t"><b>${esc(vendorName(g.vendorId)||"거래처 미지정")}</b><span class="m">미지급 ${g.count}건</span><span class="grow"></span>${money(g.amount)}</div></button>`).join("")}</div>${more(pv.groups.length,{k:"ledger",types:["매입","경비"],due:1})}`:`<div class="empty">줄 돈이 없습니다.</div>`}
+    </div>
+  </div></div>`}
 
 /* ================= 빠른 입력 (홈 맨 위 버튼) ================= */
 // 고를 계약 목록 규칙은 lib/quick.ts (window.ledgerTools.quickContracts)에 있다.

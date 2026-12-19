@@ -314,3 +314,9 @@ kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-radiu
 .qbtn svg{width:24px;height:24px;color:var(--accent);flex:none}
 .qbtn:hover{border-color:var(--accent)}
 @media(min-width:700px){.qbtn{flex-direction:row;gap:8px;font-size:14px;min-height:52px}}
+/* 홈 맨 위 한 줄 목록 */
+.hrow{padding:9px 12px;gap:0}
+.hrow .t{flex-wrap:nowrap;min-width:0}
+.hrow .t .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.list:has(.hrow){gap:6px}
+.hrow .t b,.hrow .t .amt,.hrow .t .pill{white-space:nowrap;flex:none}

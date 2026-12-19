@@ -7,11 +7,12 @@ import { LEDGER_MARKUP } from "@/lib/ledger-markup";
 import * as contactsImport from "@/lib/contacts-import";
 import * as autofill from "@/lib/autofill";
 import * as quick from "@/lib/quick";
+import * as homeSummary from "@/lib/home-summary";
 
 declare global {
   interface Window {
     claude?: { use: (name: string) => Promise<unknown> };
-    ledgerTools?: typeof contactsImport & typeof autofill & typeof quick;
+    ledgerTools?: typeof contactsImport & typeof autofill & typeof quick & typeof homeSummary;
   }
 }
 
@@ -33,8 +34,8 @@ export default function LedgerView() {
     if (started.current) return;
     started.current = true;
     window.claude = createLedgerBridge(getSupabase());
-    // 연락처 가져오기·자동 채우기·빠른 입력 규칙을 장부 코드(public/ledger/app.js)에서 쓸 수 있게 건네준다
-    window.ledgerTools = { ...contactsImport, ...autofill, ...quick };
+    // 연락처 가져오기·자동 채우기·빠른 입력·홈 요약 규칙을 장부 코드(public/ledger/app.js)에서 쓸 수 있게 건네준다
+    window.ledgerTools = { ...contactsImport, ...autofill, ...quick, ...homeSummary };
     (async () => {
       await loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
       await loadScript("/ledger/app.js");
