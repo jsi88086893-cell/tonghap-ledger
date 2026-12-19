@@ -4,10 +4,12 @@ import { useEffect, useRef } from "react";
 import { getSupabase } from "@/lib/supabase-browser";
 import { createLedgerBridge } from "@/lib/ledger-bridge";
 import { LEDGER_MARKUP } from "@/lib/ledger-markup";
+import * as contactsImport from "@/lib/contacts-import";
 
 declare global {
   interface Window {
     claude?: { use: (name: string) => Promise<unknown> };
+    ledgerTools?: typeof contactsImport;
   }
 }
 
@@ -29,6 +31,8 @@ export default function LedgerView() {
     if (started.current) return;
     started.current = true;
     window.claude = createLedgerBridge(getSupabase());
+    // 연락처 가져오기 규칙을 장부 코드(public/ledger/app.js)에서 쓸 수 있게 건네준다
+    window.ledgerTools = contactsImport;
     (async () => {
       await loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
       await loadScript("/ledger/app.js");

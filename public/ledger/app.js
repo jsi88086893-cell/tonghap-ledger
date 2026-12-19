@@ -1206,6 +1206,11 @@ function viewSetup(){
      ${S.canWrite?`<div><button class="btn pri" id="saveSetup">설정 저장</button></div>`:""}
    </div>
    <div class="sec" style="gap:14px">
+     ${S.canWrite?`<div class="panel sec" style="gap:10px">
+       <h2>휴대폰 연락처 가져오기</h2>
+       <p class="hint" style="margin:0">아이폰 연락처를 파일(.vcf)로 내보내 올리면, 이름이 <b>25.1 청원구 3,500,000</b>처럼 적힌 연락처를 고객·계약으로 옮깁니다. 프로필 사진은 계약서 사진으로 첨부됩니다. 같은 연락처는 두 번 들어가지 않습니다.</p>
+       <label class="bigupl">연락처 파일 올리기<input type="file" id="vcfIn" accept=".vcf,text/vcard,text/x-vcard" hidden></label>
+     </div>`:""}
      <div class="panel sec" style="gap:10px">
        <h2>엑셀로 내보내기</h2>
        <p class="hint" style="margin:0">CSV 파일은 엑셀에서 바로 열립니다. 세무사 전달이나 보관용으로 쓰세요.</p>
@@ -1582,6 +1587,58 @@ function openCustomer(id,preset={}){
     onDelete:id?async()=>{if(cs.length){toast("계약이 있는 고객은 계약을 먼저 지워야 합니다");return false}const b=clean(S.customers.find(x=>x.id===id));await removeDoc("customers",id);toastUndo("고객을 삭제했습니다",async()=>{await save("customers",b);toast("되살렸습니다")})}:null});
 }
 
+/* ================= 휴대폰 연락처 가져오기 ================= */
+// 연락처 파일 읽기·이름 칸 나누기 규칙은 lib/contacts-import.ts (window.ledgerTools)에 있다.
+const VCF={rows:[]};
+async function readVcfFile(file){
+  const T=window.ledgerTools;if(!T){toast("연락처 가져오기를 준비하지 못했습니다. 새로고침해 주세요");return}
+  let text="";try{text=await file.text()}catch(e){toast("파일을 읽지 못했습니다");return}
+  const cards=T.parseVcf(text);
+  if(!cards.length){toast("연락처 파일(.vcf)이 아닙니다");return}
+  VCF.rows=T.buildImportRows(cards,{customers:S.customers,contracts:S.contracts});
+  openSheet("휴대폰 연락처 가져오기",vcfBody(),{onSave:importVcf,saveLabel:"가져오기"});updVcfSum();
+}
+function vcfBody(){
+  const rows=VCF.rows,ok=rows.filter(r=>r.parsed).length,old=rows.filter(r=>r.already).length;
+  return`<div class="hint">연락처 ${rows.length}개 중 형식이 맞는 연락처 <b>${ok}개</b>를 찾았습니다${old?` (이미 가져온 ${old}개 제외)`:""}. <b>가져오기</b>와 <b>완납</b> 체크를 확인해 주세요. 완납을 풀면 총금액이 "받을 잔금"으로 잡힙니다.</div>
+  <div class="f" style="max-width:240px"><label for="vcfStore">어느 매장 계약으로 넣을까요?</label><select class="inp" id="vcfStore">${S.settings.stores.map(s=>`<option>${esc(s)}</option>`).join("")}</select></div>
+  <div class="tablewrap"><table class="mini"><thead><tr><th>가져오기</th><th>연락처 이름</th><th>계약월</th><th>지역</th><th class="r">총금액</th><th>전화</th><th>사진</th><th>완납</th></tr></thead><tbody>
+  ${rows.map((r,i)=>{const can=!!r.parsed&&!r.already;const p=r.parsed;return`<tr class="${r.pick?"picked":""}"${can?"":' style="opacity:.55"'}><td><input type="checkbox" data-vpick="${i}" aria-label="가져오기" ${r.pick?"checked":""} ${can?"":"disabled"}></td>
+   <td style="white-space:normal;min-width:150px">${esc(r.rawName||"(이름 없음)")}${r.already?' <span class="pill">이미 있음</span>':!p?' <span class="pill tag">형식 다름</span>':""}</td>
+   <td class="num">${p?`${p.year}.${p.month}`:""}</td><td>${p?esc(p.region):""}</td><td class="r num">${p?won(p.total):""}</td><td class="num">${esc(fmtPhone(r.phone))}</td><td>${r.photo?"있음":"-"}</td>
+   <td><input type="checkbox" data-vpaid="${i}" aria-label="완납" ${r.paid?"checked":""} ${can?"":"disabled"}></td></tr>`}).join("")}
+  </tbody></table></div><div class="totline"><span id="vcfSum"></span></div>`;
+}
+function updVcfSum(){const el=$("#vcfSum");if(!el)return;const p=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already);
+  const unpaid=p.filter(r=>!r.paid);el.innerHTML=`가져올 연락처 <b>${p.length}</b>개 · 사진 ${p.filter(r=>r.photo).length}장 · 잔금 남음 ${unpaid.length}건 (${won(unpaid.reduce((a,r)=>a+r.parsed.total,0))}원)`}
+async function importVcf(){
+  const T=window.ledgerTools,store=fv("vcfStore")||S.settings.stores[0];
+  const rows=VCF.rows.filter(r=>r.pick&&r.parsed&&!r.already);
+  if(!rows.length){toast("가져올 연락처를 골라 주세요");return false}
+  let n=0,ph=0,fail=0;
+  for(const r of rows){
+    try{
+      toast(`가져오는 중… ${n+fail+1} / ${rows.length}`);
+      const p=r.parsed,date=`${p.year}-${String(p.month).padStart(2,"0")}-01`;
+      // 같은 전화번호 고객이 있으면 그 고객에 붙이고, 없으면 새로 만든다
+      const found=r.phone&&S.customers.find(x=>String(x.phone||"").replace(/\D/g,"")===r.phone);
+      const cust=found?clean(found):{name:T.customerNameFor(r),phone:fmtPhone(r.phone),address:p.region,source:"휴대폰 연락처",memo:"연락처 이름: "+r.rawName};
+      if(!cust.address)cust.address=p.region;
+      const saved=await save("customers",cust);
+      const atts=[];
+      if(r.photo&&assets){try{const u=await assets.upload(T.base64ToBlob(r.photo.base64,r.photo.type),{type:r.photo.type});atts.push({id:u.id,url:u.url,name:"계약서 사진."+(r.photo.type.split("/")[1]||"jpg"),type:u.contentType,size:u.sizeBytes});ph++}catch(e){}}
+      const o={date,store,status:r.paid?"배송완료":"계약",deliveryStatus:r.paid?"완료":"미정",
+        customerId:saved.id,customerName:saved.name,customerPhone:saved.phone,
+        items:[{brand:"기타",name:"연락처에서 가져온 계약",qty:1,price:p.total,cost:0}],discount:0,deliveryFee:0,deliveryCost:0,
+        payments:r.paid?[{kind:"잔금",amount:p.total,date,method:"",planned:false,memo:"연락처에서 가져올 때 완납 처리"}]:[],
+        deliveryAddress:p.region,attachments:atts,memo:"휴대폰 연락처에서 가져옴: "+r.rawName,importKey:r.key};
+      o.no=nextContractNo(date);
+      await save("contracts",o);r.already=true;n++;
+    }catch(e){fail++}
+  }
+  toast(`${n}건을 가져왔습니다${ph?` (사진 ${ph}장)`:""}${fail?` · ${fail}건 실패`:""}`);
+}
+
 /* ================= 내보내기/백업 ================= */
 function csv(rows){return"﻿"+rows.map(r=>r.map(v=>{const s=String(v==null?"":v);return/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(",")).join("\r\n")}
 async function saveFile(filename,text,type){if(!downloads){toast("파일 저장을 쓸 수 없습니다");return}try{await downloads.save({filename,data:new Blob([text],{type})});toast("파일을 저장했습니다")}catch(e){toast(e&&e.code==="dismissed"||e&&e.code==="declined"?"저장을 취소했습니다":"저장하지 못했습니다")}}
@@ -1735,6 +1792,9 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.id==="fMonth"){F.month=t.value;render()}if(t.id==="fStore"){F.store=t.value;render()}if(t.id==="fBrand"){F.brand=t.value;render()}if(t.id==="fStatus"){F.status=t.value;render()}if(t.id==="fLtype"){F.ltype=t.value;render()}if(t.id==="fLvendor"){F.lvendor=t.value;render()}if(t.id==="fMm"){F.mm=t.value;render()}if(t.id==="fSm"){F.sm=t.value;render()}if(t.id==="fHy"){F.hy=t.value;render()}if(t.id==="fSbrand"){F.sbrand=t.value;render()}if(t.id==="lType"){const g=$("#inGroup");if(g)g.hidden=t.value!=="매입"}
   if(t.id==="attIn"&&t.files.length){addFiles(Array.from(t.files));}
   if(t.id==="restore"&&t.files[0])restore(t.files[0]);
+  if(t.id==="vcfIn"&&t.files[0]){readVcfFile(t.files[0]);t.value="";return}
+  if(t.dataset.vpick!=null){const r=VCF.rows[+t.dataset.vpick];if(r){r.pick=t.checked;const tr=t.closest("tr");if(tr)tr.classList.toggle("picked",t.checked)}updVcfSum();return}
+  if(t.dataset.vpaid!=null){const r=VCF.rows[+t.dataset.vpaid];if(r)r.paid=t.checked;updVcfSum();return}
   if(t.id==="cPhone"){const d=t.value.replace(/\D/g,"");const m=S.customers.find(x=>String(x.phone||"").replace(/\D/g,"")===d);t.value=fmtPhone(t.value);if(m){if(!fv("cName"))$("#cName").value=m.name||"";if(!fv("cAddr"))$("#cAddr").value=m.address||"";toast(`기존 고객 ${m.name||""}님과 연결됩니다`)}}
 });
 document.addEventListener("keydown",e=>{
