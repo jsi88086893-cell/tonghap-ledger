@@ -1285,7 +1285,7 @@ async function addFiles(files){
         draftAtt.push({id:uid(),url,name,type,size:blob.size});
       }
       if(sheetCtx)sheetCtx.dirty=true;
-    }catch(e){toast("첨부하지 못했습니다: "+(e&&e.code==="too_large"?"파일이 너무 큽니다(20MB 이하)":e&&e.code==="unsupported_type"?"지원하지 않는 형식입니다(사진·PDF 권장)":(e&&e.message)||"다시 시도해 주세요"))}
+    }catch(e){toast("첨부하지 못했습니다: "+(e&&e.code==="too_large"?"파일이 너무 큽니다(20MB 이하)":e&&e.code==="unsupported_type"?"받지 않는 파일 종류입니다 (사진·PDF·엑셀·워드·한글만 첨부할 수 있습니다)":(e&&e.message)||"다시 시도해 주세요"))}
   }
   const a=$("#atts");if(a)a.outerHTML=attHTML();toast("첨부했습니다. 저장을 눌러 주세요");
 }

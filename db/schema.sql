@@ -44,9 +44,22 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 -- 3) 첨부 사진·서류 보관함 (비공개, 20MB까지)
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('attachments', 'attachments', false, 20971520)
-on conflict (id) do nothing;
+-- 받는 파일 종류도 서버(Supabase)에서 정한다: 사진, PDF, 엑셀, 워드, 한글.
+-- 웹페이지(HTML)·SVG·스크립트처럼 열면 실행될 수 있는 종류는 받지 않는다.
+-- application/octet-stream은 "그냥 파일"(한글 .hwp처럼 종류를 모르는 파일)이며, 브라우저가 열지 않고 내려받기만 한다.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('attachments', 'attachments', false, 20971520, array[
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif',
+  'application/pdf',
+  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/x-hwp', 'application/haansofthwp', 'application/vnd.hancom.hwp',
+  'application/octet-stream'
+])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "첨부 보기" on storage.objects;
 drop policy if exists "첨부 올리기" on storage.objects;

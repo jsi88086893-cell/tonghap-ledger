@@ -219,7 +219,12 @@ export function createLedgerBridge(supabase: SupabaseClient) {
       const ext = (type.split("/")[1] || "bin").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "bin";
       const id = `${crypto.randomUUID()}.${ext}`;
       const { error } = await supabase.storage.from(BUCKET).upload(id, blob, { contentType: type });
-      if (error) throw error;
+      if (error) {
+        // 서버(보관함)가 받지 않는 파일 종류·크기면 쉬운 말로 알려 준다
+        if (/mime|type.*not.*(allowed|supported)/i.test(error.message)) throw { code: "unsupported_type" };
+        if (/size|too large|exceeded/i.test(error.message)) throw { code: "too_large" };
+        throw error;
+      }
       return { id, url: `/_blob/${id}`, contentType: type, sizeBytes: blob.size };
     },
   };
